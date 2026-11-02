@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { Link, useLocation } from "wouter";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { useAccount } from "wagmi";
 import { useListSessions, useDeleteSession, useUpdateSessionReview } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -55,6 +56,7 @@ export default function Coach() {
   const { logout } = useAuth();
   const { address, isConnected } = useAccount();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
 
   const [, setLocation] = useLocation();
   const { data: allSessions, isLoading: isSessionsLoading } = useListSessions();
@@ -62,6 +64,8 @@ export default function Coach() {
   const updateSessionReviewMutation = useUpdateSessionReview();
 
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  const [isDeletingSession, setIsDeletingSession] = useState(false);
+  const lastLoadedSessionIdRef = useRef<string | null>(null);
   const [deletedSessionIds, setDeletedSessionIds] = useState<Set<string>>(new Set());
   
   // Interactive Coach review workflow states
@@ -222,8 +226,8 @@ export default function Coach() {
     }
   };
 
-  // Filter sessions that have authorized the coach wallet.
-  const getAuthorizedSessions = () => {
+  // Memoize authorized sessions so references remain stable across renders
+  const authorizedSessions = useMemo(() => {
     if (!allSessions) return [];
     
     const differentNames = [
@@ -243,7 +247,6 @@ export default function Coach() {
       if (deletedSessionIds.has(session.id)) {
         return false;
       }
-      // If guest mode and no wallet connected, show all for demonstration
       if (!isConnected) {
         return true;
       }
@@ -257,8 +260,6 @@ export default function Coach() {
           return false;
         }
       }
-      
-      // Fallback: If no permissions list is set, default to guest demo list
       return true;
     });
 
@@ -276,10 +277,13 @@ export default function Coach() {
         athleteName: cleanName
       };
     });
-  };
+  }, [allSessions, deletedSessionIds, isConnected, address]);
 
-  const authorizedSessions = getAuthorizedSessions();
-  const selectedSession = authorizedSessions.find((s) => s.id === selectedSessionId);
+  // Stable selected session reference
+  const selectedSession = useMemo(() => {
+    return authorizedSessions.find((s) => s.id === selectedSessionId) || null;
+  }, [authorizedSessions, selectedSessionId]);
+
   const selectedSessionMetrics = (selectedSession?.snapshots?.[0]?.metrics) as {
     elbowAngle?: number;
     kneeAngle?: number;
@@ -290,33 +294,80 @@ export default function Coach() {
   const [activeFrameIndex, setActiveFrameIndex] = useState(0);
   const [selectedSessionSnapshots, setSelectedSessionSnapshots] = useState<any[]>([]);
 
-  // Sync state when selected session changes
+  // Sync state ONLY when selectedSessionId changes to a DIFFERENT session.
+  // Never trigger on local state updates like typing in feedbackText or advancing frames.
   useEffect(() => {
-    if (selectedSessionId) {
-      const record = savedFeedbacks[selectedSessionId];
-      setFeedbackText(record?.note || "");
-      setCoachConfirmation(record?.status || null);
+    if (!selectedSessionId) {
+      lastLoadedSessionIdRef.current = null;
+      setSelectedSessionSnapshots([]);
+      setFeedbackText("");
+      setCoachConfirmation(null);
+      return;
+    }
 
-      // Load athlete snapshots
-      const stored = sessionStorage.getItem(`kinectra_snapshots_${selectedSessionId}`);
-      if (stored) {
-        try {
-          const parsed = JSON.parse(stored);
-          setSelectedSessionSnapshots(parsed);
-          setActiveFrameIndex(0);
-        } catch (e) {
-          console.error("Failed to parse snapshots", e);
-        }
-      } else {
-        if (selectedSession?.snapshots) {
-          setSelectedSessionSnapshots(selectedSession.snapshots);
-          setActiveFrameIndex(0);
-        } else {
-          setSelectedSessionSnapshots([]);
-        }
+    // Guard: Do not re-initialize if the user is still on the same session
+    if (lastLoadedSessionIdRef.current === selectedSessionId) {
+      return;
+    }
+    lastLoadedSessionIdRef.current = selectedSessionId;
+
+    // Reset frame position to start when opening a new session
+    setActiveFrameIndex(0);
+
+    // 1. Read saved review notes and confirmation status
+    const saved = localStorage.getItem("kinectra_coach_reviews_db");
+    let record: any = null;
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        record = parsed[selectedSessionId];
+      } catch (e) {
+        console.error("Failed to parse reviews db", e);
       }
     }
-  }, [selectedSessionId, selectedSession, savedFeedbacks]);
+
+    const sessionNote = sessionStorage.getItem(`kinectra_coach_feedback_txt_${selectedSessionId}`) 
+      || record?.note 
+      || "";
+    const sessionStatus = (sessionStorage.getItem(`kinectra_coach_feedback_status_${selectedSessionId}`) as any) 
+      || record?.status 
+      || null;
+    const sessionPriority = record?.priority || "high";
+    const sessionTx = sessionStorage.getItem(`kinectra_coach_ledger_tx_${selectedSessionId}`) 
+      || record?.txHash 
+      || null;
+
+    setFeedbackText(sessionNote);
+    setCoachConfirmation(sessionStatus);
+    setDrillPriority(sessionPriority);
+    setLedgerTxHash(sessionTx);
+    setLastSavedTime(
+      record?.reviewedAt 
+        ? new Date(record.reviewedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) 
+        : null
+    );
+
+    // 2. Load snapshots for this session
+    const stored = sessionStorage.getItem(`kinectra_snapshots_${selectedSessionId}`);
+    if (stored) {
+      try {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setSelectedSessionSnapshots(parsed);
+          return;
+        }
+      } catch (e) {
+        console.error("Failed to parse snapshots", e);
+      }
+    }
+
+    const sObj = allSessions?.find((s: any) => s.id === selectedSessionId);
+    if (sObj?.snapshots && Array.isArray(sObj.snapshots) && sObj.snapshots.length > 0) {
+      setSelectedSessionSnapshots(sObj.snapshots);
+    } else {
+      setSelectedSessionSnapshots([]);
+    }
+  }, [selectedSessionId]);
 
   const activeSnapshot = selectedSessionSnapshots[activeFrameIndex];
   const activeSnapshotSrc = activeSnapshot?.src || activeSnapshot?.image || (typeof window !== "undefined" ? window.location.origin + "/cricket_fallback.png" : "/cricket_fallback.png");
@@ -327,39 +378,68 @@ export default function Coach() {
     balanceScore?: number;
   } | undefined;
 
-  // Handle deleting individual session log
+  // Handle deleting individual session log safely without render loops
   const handleDeleteSession = async (sessionId: string) => {
-    try {
-      // 1. Optimistic removal from UI
-      setDeletedSessionIds(prev => new Set(prev).add(sessionId));
+    if (isDeletingSession) return;
+    setIsDeletingSession(true);
 
+    try {
+      // 1. If currently selected session is deleted, deselect it immediately
       if (selectedSessionId === sessionId) {
         setSelectedSessionId(null);
+        setSelectedSessionSnapshots([]);
+        setFeedbackText("");
+        setCoachConfirmation(null);
+        lastLoadedSessionIdRef.current = null;
       }
 
-      // 2. Call backend delete API
+      // 2. Optimistic local set update
+      setDeletedSessionIds(prev => {
+        const next = new Set(prev);
+        next.add(sessionId);
+        return next;
+      });
+
+      // 3. Directly update React Query cache to avoid race-condition refetches
+      queryClient.setQueryData(["/api/session"], (oldData: any) => {
+        if (!Array.isArray(oldData)) return oldData;
+        return oldData.filter((s: any) => s.id !== sessionId);
+      });
+
+      // 4. Call backend delete API
       await deleteSessionMutation.mutateAsync({ sessionId });
 
-      // 3. Remove local storage state
-      const updatedReviews = { ...savedFeedbacks };
-      delete updatedReviews[sessionId];
-      setSavedFeedbacks(updatedReviews);
-      localStorage.setItem("kinectra_coach_reviews_db", JSON.stringify(updatedReviews));
+      // 5. Clean up localStorage reviews
+      const saved = localStorage.getItem("kinectra_coach_reviews_db");
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          delete parsed[sessionId];
+          localStorage.setItem("kinectra_coach_reviews_db", JSON.stringify(parsed));
+          setSavedFeedbacks(parsed);
+        } catch (e) {
+          console.error(e);
+        }
+      }
 
+      // 6. Clean up sessionStorage
       sessionStorage.removeItem(`kinectra_snapshots_${sessionId}`);
       sessionStorage.removeItem(`kinectra_coach_feedback_txt_${sessionId}`);
       sessionStorage.removeItem(`kinectra_coach_feedback_status_${sessionId}`);
+      sessionStorage.removeItem(`kinectra_coach_ledger_tx_${sessionId}`);
 
       toast({
         title: "Session Log Deleted",
-        description: "The athlete session log has been permanently removed.",
+        description: "Athlete session record was permanently removed.",
       });
     } catch (err) {
       console.warn("Backend session delete error (using optimistic delete):", err);
       toast({
         title: "Session Removed",
-        description: "Session removed from current coach view.",
+        description: "Session removed from current coach audit registry.",
       });
+    } finally {
+      setIsDeletingSession(false);
     }
   };
 
@@ -1143,43 +1223,85 @@ export default function Coach() {
                                 </div>
                               </div>
 
-                              {/* Interactive Scrubber Slider controls */}
-                              {selectedSessionSnapshots.length > 1 && (
-                                <div className="w-full space-y-2 mt-4 px-2">
-                                  <div className="flex justify-between items-center text-[10px] font-mono text-muted-foreground">
-                                    <span>Frame {activeFrameIndex + 1} of {selectedSessionSnapshots.length}</span>
-                                    <span>Time: {selectedSessionSnapshots[activeFrameIndex]?.time || `${activeFrameIndex}s`}</span>
+                              {/* Interactive Frame Navigation & Scrubber Controls */}
+                              <div className="w-full space-y-2.5 mt-4 px-1">
+                                {selectedSessionSnapshots.length > 0 ? (
+                                  <>
+                                    <div className="flex justify-between items-center text-[10px] font-mono">
+                                      <div className="flex items-center gap-1.5">
+                                        <Badge variant="outline" className="text-[9px] px-1.5 py-0 font-bold bg-primary/10 text-primary border-primary/20">
+                                          Frame {activeFrameIndex + 1} of {selectedSessionSnapshots.length}
+                                        </Badge>
+                                        {activeSnapshot?.label && (
+                                          <span className="text-muted-foreground font-medium text-[10px] truncate max-w-[110px]">
+                                            {activeSnapshot.label}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <span className="text-muted-foreground font-mono text-[10px]">
+                                        {activeSnapshot?.time ? `T: ${activeSnapshot.time}` : `Frame #${activeFrameIndex + 1}`}
+                                      </span>
+                                    </div>
+
+                                    {selectedSessionSnapshots.length > 1 && (
+                                      <input
+                                        type="range"
+                                        min={0}
+                                        max={selectedSessionSnapshots.length - 1}
+                                        value={activeFrameIndex}
+                                        onChange={(e) => {
+                                          const nextIdx = Number(e.target.value);
+                                          if (!isNaN(nextIdx) && nextIdx >= 0 && nextIdx < selectedSessionSnapshots.length) {
+                                            setActiveFrameIndex(nextIdx);
+                                          }
+                                        }}
+                                        className="w-full accent-primary bg-muted rounded-lg h-2 cursor-pointer appearance-none"
+                                        aria-label="Frame timeline scrubber"
+                                      />
+                                    )}
+
+                                    <div className="flex items-center justify-between gap-2 pt-1">
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="text-xs h-7 px-2.5 rounded-lg font-semibold flex items-center gap-1 disabled:opacity-40"
+                                        onClick={(e) => {
+                                          e.preventDefault();
+                                          setActiveFrameIndex((prev) => Math.max(0, prev - 1));
+                                        }}
+                                        disabled={activeFrameIndex <= 0}
+                                      >
+                                        ◀ Prev Frame
+                                      </Button>
+
+                                      <span className="text-[10px] font-mono text-muted-foreground">
+                                        {activeFrameIndex + 1} / {selectedSessionSnapshots.length}
+                                      </span>
+
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="text-xs h-7 px-2.5 rounded-lg font-semibold flex items-center gap-1 disabled:opacity-40"
+                                        onClick={(e) => {
+                                          e.preventDefault();
+                                          setActiveFrameIndex((prev) =>
+                                            Math.min(selectedSessionSnapshots.length - 1, prev + 1)
+                                          );
+                                        }}
+                                        disabled={activeFrameIndex >= selectedSessionSnapshots.length - 1}
+                                      >
+                                        Next Frame ▶
+                                      </Button>
+                                    </div>
+                                  </>
+                                ) : (
+                                  <div className="text-center py-2 text-[10px] text-muted-foreground bg-muted/20 rounded-xl border border-dashed p-2">
+                                    Single-frame telemetry session
                                   </div>
-                                  <input
-                                    type="range"
-                                    min={0}
-                                    max={selectedSessionSnapshots.length - 1}
-                                    value={activeFrameIndex}
-                                    onChange={(e) => setActiveFrameIndex(Number(e.target.value))}
-                                    className="w-full accent-primary bg-muted rounded-lg h-1.5 cursor-pointer appearance-none"
-                                  />
-                                  <div className="flex justify-center gap-2">
-                                    <Button 
-                                      variant="outline" 
-                                      size="icon" 
-                                      className="h-6 w-6 rounded-md text-[10px] font-bold"
-                                      onClick={() => setActiveFrameIndex(prev => Math.max(0, prev - 1))}
-                                      disabled={activeFrameIndex === 0}
-                                    >
-                                      ◀
-                                    </Button>
-                                    <Button 
-                                      variant="outline" 
-                                      size="icon" 
-                                      className="h-6 w-6 rounded-md text-[10px] font-bold"
-                                      onClick={() => setActiveFrameIndex(prev => Math.min(selectedSessionSnapshots.length - 1, prev + 1))}
-                                      disabled={activeFrameIndex === selectedSessionSnapshots.length - 1}
-                                    >
-                                      ▶
-                                    </Button>
-                                  </div>
-                                </div>
-                              )}
+                                )}
+                              </div>
                             </div>
 
                             <div className="md:col-span-7 space-y-4">
