@@ -180,7 +180,9 @@ export default function HardwareLab() {
               </div>
               <div className="flex justify-between text-slate-400">
                 <span>WebSocket Stream</span>
-                <span className="font-mono text-emerald-400">ws://localhost:8000/ws/hardware</span>
+                <span className="font-mono text-emerald-400">
+                  {(import.meta.env.VITE_WS_URL || "ws://localhost:8000")}/ws/hardware
+                </span>
               </div>
             </div>
           </div>

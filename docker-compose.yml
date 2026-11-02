@@ -1,0 +1,53 @@
+version: "3.8"
+
+services:
+  # Fast-concurrency Python Gateway (WebSockets, Pose Detection, Biomechanics)
+  fastapi-gateway:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: kinectra-fastapi
+    ports:
+      - "8000:8000"
+    environment:
+      - PORT=8000
+      - CORS_ORIGINS=http://localhost:5173,http://localhost:24564,http://localhost:3000
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+    restart: unless-stopped
+
+  # Node-API Express Backend (Auth, Sessions DB, Agora Tokens, Signature Moves DTW)
+  node-api:
+    build:
+      context: ./backend/node-api
+      dockerfile: Dockerfile
+    container_name: kinectra-node-api
+    ports:
+      - "8085:8085"
+    environment:
+      - PORT=8085
+      - NODE_ENV=production
+      - CORS_ORIGINS=http://localhost:5173,http://localhost:24564,http://localhost:3000
+      - DATABASE_URL=${DATABASE_URL:-}
+      - JWT_SECRET=${JWT_SECRET:-kinectra-production-jwt-secret-key-change-me}
+      - AGORA_APP_ID=${AGORA_APP_ID:-}
+      - AGORA_APP_CERTIFICATE=${AGORA_APP_CERTIFICATE:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    restart: unless-stopped
+
+  # Vite + React Frontend (Production SPA Preview Container)
+  frontend:
+    image: node:20-alpine
+    container_name: kinectra-frontend
+    working_dir: /app
+    volumes:
+      - ./frontend:/app
+    ports:
+      - "24564:24564"
+    command: sh -c "npm install -g pnpm && pnpm install && pnpm run preview --host 0.0.0.0 --port 24564"
+    environment:
+      - VITE_API_URL=http://localhost:8085
+      - VITE_WS_URL=ws://localhost:8000
+    depends_on:
+      - fastapi-gateway
+      - node-api
+    restart: unless-stopped

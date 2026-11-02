@@ -50,3 +50,7 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+
+.vercel
+.kinectra_db.json
+*.log

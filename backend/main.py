@@ -106,18 +106,33 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Configure CORS for production (Vercel domain, Vercel previews, localhost, and custom domains)
+cors_origins_raw = os.environ.get("CORS_ORIGINS", "")
+if cors_origins_raw and cors_origins_raw.strip() != "*":
+    origins = [o.strip() for o in cors_origins_raw.split(",") if o.strip()]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_origin_regex=r"^https://.*\.vercel\.app$",
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+else:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_origin_regex=r"^https://.*\.vercel\.app$",
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 # Mount modular vision, biomechanics, and session router
 app.include_router(api_router)
 
 @app.get("/health")
+@app.get("/api/health")
 async def health_check():
     return {
         "status": "online",
@@ -358,4 +373,6 @@ async def legacy_review_session(session_id: str, req: CoachReviewUpdateRequest):
     }
 
 if __name__ == "__main__":
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    port = int(os.environ.get("PORT", 8000))
+    reload_flag = os.environ.get("ENVIRONMENT", "development").lower() != "production"
+    uvicorn.run("main:app", host="0.0.0.0", port=port, reload=reload_flag)

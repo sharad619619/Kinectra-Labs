@@ -1,0 +1,52 @@
+services:
+  # ===========================================================================
+  # 1. Kinectra Python Gateway & Computer Vision (FastAPI + WebSockets)
+  # ===========================================================================
+  - type: web
+    name: kinectra-fastapi
+    runtime: docker
+    dockerfilePath: backend/Dockerfile
+    dockerContext: backend
+    plan: standard
+    region: oregon
+    envVars:
+      - key: PORT
+        value: 8000
+      - key: ENVIRONMENT
+        value: production
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: GEMINI_API_KEY
+        sync: false
+    healthCheckPath: /health
+    autoDeploy: true
+
+  # ===========================================================================
+  # 2. Kinectra Node API (Express, Authentication, Database, Agora RTC)
+  # ===========================================================================
+  - type: web
+    name: kinectra-node-api
+    runtime: docker
+    dockerfilePath: backend/node-api/Dockerfile
+    dockerContext: backend/node-api
+    plan: standard
+    region: oregon
+    envVars:
+      - key: PORT
+        value: 8085
+      - key: NODE_ENV
+        value: production
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: AGORA_APP_ID
+        sync: false
+      - key: AGORA_APP_CERTIFICATE
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+    healthCheckPath: /api/health
+    autoDeploy: true
