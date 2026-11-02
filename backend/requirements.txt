@@ -6,3 +6,6 @@ numpy>=1.26.4
 opencv-python-headless>=4.9.0.80
 mediapipe>=0.10.14
 python-dotenv>=1.0.1
+google-genai>=1.0.0
+pillow>=10.2.0
+pytest>=8.0.0

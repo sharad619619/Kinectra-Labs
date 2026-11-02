@@ -300,6 +300,82 @@ router.get("/session", async (req, res): Promise<void> => {
   }
 });
 
+router.delete("/session/:sessionId", async (req, res): Promise<void> => {
+  const { sessionId } = req.params;
+  try {
+    const existing = await db
+      .select()
+      .from(sessionsTable)
+      .where(eq(sessionsTable.id, sessionId))
+      .limit(1);
+
+    if (!existing.length) {
+      res.status(404).json({ error: "Session not found" });
+      return;
+    }
+
+    await db.delete(sessionsTable).where(eq(sessionsTable.id, sessionId));
+    res.json({ success: true, message: "Session deleted successfully", id: sessionId });
+  } catch (err) {
+    req.log.error({ err }, "Failed to delete session");
+    res.status(500).json({ error: "Failed to delete session" });
+  }
+});
+
+router.patch("/session/:sessionId/review", async (req, res): Promise<void> => {
+  const { sessionId } = req.params;
+  const { coachConfirmation, feedbackText, recommendations } = req.body;
+
+  try {
+    const existing = await db
+      .select()
+      .from(sessionsTable)
+      .where(eq(sessionsTable.id, sessionId))
+      .limit(1);
+
+    if (!existing.length) {
+      res.status(404).json({ error: "Session not found" });
+      return;
+    }
+
+    const updates: any = {};
+    if (coachConfirmation) {
+      updates.status = coachConfirmation === "confirmed" ? "confirmed_deflection" : "overridden_form_ok";
+    }
+
+    let currentRecs: string[] = existing[0].recommendations || [];
+    if (feedbackText && typeof feedbackText === "string" && feedbackText.trim()) {
+      const coachNote = `Coach Review: ${feedbackText.trim()}`;
+      currentRecs = [coachNote, ...currentRecs.filter((r: string) => !r.startsWith("Coach Review:"))];
+      updates.recommendations = currentRecs;
+    } else if (Array.isArray(recommendations)) {
+      updates.recommendations = recommendations;
+    }
+
+    if (Object.keys(updates).length > 0) {
+      await db.update(sessionsTable).set(updates).where(eq(sessionsTable.id, sessionId));
+    }
+
+    const updated = await db
+      .select()
+      .from(sessionsTable)
+      .where(eq(sessionsTable.id, sessionId))
+      .limit(1);
+
+    const s = updated[0];
+    res.json({
+      success: true,
+      session: {
+        ...s,
+        snapshots: s.snapshotsJson ? JSON.parse(s.snapshotsJson) : []
+      }
+    });
+  } catch (err) {
+    req.log.error({ err }, "Failed to update session review");
+    res.status(500).json({ error: "Failed to update session review" });
+  }
+});
+
 router.post("/session/:sessionId/chat", async (req, res): Promise<void> => {
   const { sessionId } = req.params;
   const { message, history, snapshots } = req.body;

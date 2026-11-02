@@ -1,0 +1,7 @@
+"""
+Kinectra REST & Vision API Package
+"""
+
+from .routes import router
+
+__all__ = ["router"]

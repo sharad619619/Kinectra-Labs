@@ -1,6 +1,6 @@
 # KINECTRA LABS — Dual-Service Backend Architecture
 
-The KINECTRA backend architecture is partitioned into two specialized services to optimize for both high-concurrency real-time WebSocket sensor streaming and relational session management:
+The KINECTRA backend architecture is partitioned into two specialized services to optimize for high-frequency computer-vision processing, real-time sensor fusion, and relational session management:
 
 ```text
                   +-----------------------------------+
@@ -12,23 +12,68 @@ The KINECTRA backend architecture is partitioned into two specialized services t
             v                                               v
 +-----------------------+                       +-----------------------+
 |  Python FastAPI       |                       |  Node.js Express API  |
-|  Sensor Fusion        |                       |  Session & Movement   |
+|  Vision & Fusion      |                       |  Session & Movement   |
 |  Gateway (Port 8000)  |                       |  Service (Port 8085)  |
 +-----------------------+                       +-----------------------+
-| - 200 Hz Wearable IMU |                       | - Athlete Auth & JWT  |
-| - Optical Landmark    |                       | - Signature Moves DTW |
-| - Haptic Actuation    |                       | - Post-Session Recaps |
-| - Vector Calculations |                       | - Coach Aryan Speech  |
+| - MediaPipe Pose      |                       | - Athlete Auth & JWT  |
+| - OpenCV Frame Feeds  |                       | - Signature Moves DTW |
+| - NumPy 3D Kinematics |                       | - Post-Session Recaps |
+| - 4-Factor Scoring    |                       | - Coach Aryan Speech  |
+| - 200 Hz Wearable IMU |                       | - Coach Review Audits |
 +-----------------------+                       +-----------------------+
 ```
 
 ---
 
-## Service 1: Python FastAPI Sensor Fusion Gateway
+## Service 1: Python FastAPI Computer Vision & Biomechanics Gateway
 
-High-throughput asynchronous gateway built with FastAPI, WebSockets, OpenCV, and NumPy.
+Located in `backend/`. Built with FastAPI, Pydantic v2, MediaPipe Pose, OpenCV, and NumPy.
 
-### Quickstart
+### Modular Package Layout
+
+```text
+backend/
+├── main.py                  # Async FastAPI application & WebSocket connection hub
+├── requirements.txt         # Production Python dependencies
+├── api/
+│   ├── __init__.py
+│   └── routes.py            # REST endpoints for vision inference & session audits
+├── biomechanics/
+│   ├── __init__.py
+│   ├── kinematics.py        # Vector math (2D/3D angles, lateral spine tilt, shoulder deviation)
+│   └── scoring.py           # 4-factor kinetic scoring formula (posture, alignment, stability, efficiency)
+├── vision/
+│   ├── __init__.py
+│   ├── pose_detector.py     # MediaPipe Pose extractor with graceful CPU fallback
+│   └── video_processor.py   # OpenCV video decoder (MP4, WebM, MOV) & phase segmenter
+├── services/
+│   ├── __init__.py
+│   └── ai_coach.py          # Multimodal Coach Aryan tactical feedback (Gemini API + rules)
+├── schemas/
+│   ├── __init__.py
+│   ├── session.py           # Pydantic v2 data models for sessions, frames & reviews
+│   └── vision.py            # Optical frame & video upload schemas
+└── tests/
+    ├── __init__.py
+    ├── run_tests.py         # Automated test runner
+    ├── test_kinematics.py   # Vector kinematics unit tests
+    ├── test_scoring.py      # Technique scoring & injury warning unit tests
+    └── test_vision.py       # Optical pose extractor & fallback unit tests
+```
+
+### Computer Vision & AI Architecture Status
+
+| Framework / Model | Status | Role in KINECTRA Pipeline |
+|---|---|---|
+| **MediaPipe Pose** | **Production Integrated** | Real-time optical landmark extraction across 33 keypoints. |
+| **OpenCV** | **Production Integrated** | Frame pre-processing, video container decoding (MP4/WebM/MOV), and FPS normalization. |
+| **NumPy Kinematics** | **Production Integrated** | Mathematical vector dot-product angle solvers, spine tilt deviation, and angular velocity calculation. |
+| **Google Gemini API** | **Production Integrated** | Multimodal AI Coach Aryan tactical analysis and audio-friendly TTS suggestions. |
+| **YOLOv8** | *Evaluated / Planned* | Evaluated for multi-athlete multi-camera tracking in outdoor stadium scenarios. |
+| **HRNet Pose** | *Evaluated / Planned* | Evaluated for high-resolution benchmark validation in sports biomechanics research labs. |
+
+### Running the Python Backend
+
 ```bash
 cd backend
 python -m venv venv
@@ -38,11 +83,11 @@ python main.py
 ```
 * Gateway runs at `http://localhost:8000` (Interactive Swagger docs at `http://localhost:8000/docs`).
 
-### Key Endpoints
-* `GET /api/healthz` — Gateway health & client connection metrics.
-* `WS /ws/hardware` — Ingests 200 Hz MPU-6050 Euler orientation and collision spikes from ESP32.
-* `WS /ws/telemetry` — Broadcasts synchronized fused telemetry to the frontend dashboard.
-* `POST /api/session/start` & `POST /api/session/stop` — Session lifecycle control.
+### Running the Python Unit Tests
+
+```bash
+python backend/tests/run_tests.py
+```
 
 ---
 

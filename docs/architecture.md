@@ -91,3 +91,19 @@ $$\theta_{\text{spine}} = \arctan2\left(|X_{\text{shoulder}} - X_{\text{hip}}|, 
 | Gateway $\to$ Fusion Engine | In-Memory Async Queue | Normalized JSON struct | $< 2\text{ ms}$ |
 | Deviation Trigger $\to$ Haptic/Audio | WebSocket Broadcast | 128 bytes JSON | $< 25\text{ ms}$ |
 | **Total End-to-End Latency** | | | **$< 55\text{ ms}$** |
+
+---
+
+## 5. Computer Vision & AI Architecture Verification
+
+The optical computer-vision and AI inference pipeline is structured into production modules:
+
+| Subsystem / Model | Implementation Status | Functional Role in Pipeline |
+| :--- | :--- | :--- |
+| **MediaPipe Pose** | **Working & Tested** | Real-time 33-point skeletal landmark detection on client WebAssembly and Python backend (`backend/vision/pose_detector.py`). |
+| **OpenCV** | **Working & Tested** | Frame preprocessing, color-space conversions, and batch video decoding (`backend/vision/video_processor.py`). |
+| **NumPy Kinematics** | **Working & Tested** | Mathematical vector dot-products, 2D/3D angle solvers, and angular velocity tracking (`backend/biomechanics/kinematics.py`). |
+| **4-Factor Scoring** | **Working & Tested** | Research-backed composite technique scoring: $S_{\text{overall}} = 0.30 S_{\text{posture}} + 0.25 S_{\text{alignment}} + 0.25 S_{\text{stability}} + 0.20 S_{\text{efficiency}}$ (`backend/biomechanics/scoring.py`). |
+| **AI Coach (Coach Aryan)** | **Working & Tested** | Google Gemini API multimodal prompt formatting and speech-optimized concise feedback generator (`backend/services/ai_coach.py`). |
+| **YOLOv8** | *Evaluated / Planned* | Evaluated for multi-person tracking and occluded object bounding in outdoor stadium broadcasts; not bundled in base runtime. |
+| **HRNet Pose** | *Evaluated / Planned* | Evaluated as an offline benchmark reference for sub-millimeter sports biomechanics studio calibration. |

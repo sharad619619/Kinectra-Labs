@@ -12,6 +12,8 @@ Description: High-concurrency async gateway for ESP32 hardware telemetry,
 import asyncio
 import json
 import math
+import os
+import sys
 import time
 import uuid
 from typing import Dict, List, Optional, Any
@@ -22,64 +24,32 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 import uvicorn
 
-# =============================================================================
-# Data Models & Schemas
-# =============================================================================
+# Add backend directory to sys.path if not present
+BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
 
-class JointAngles(BaseModel):
-    elbow_angle: float = Field(..., ge=0, le=180, description="Elbow extension angle in degrees")
-    knee_angle: float = Field(..., ge=-1, le=180, description="Front landing knee angle in degrees (-1 if occluded)")
-    spine_tilt: float = Field(..., ge=0, le=90, description="Lateral trunk spine tilt in degrees")
-    shoulder_alignment: float = Field(..., ge=0, le=90, description="Shoulder rotational alignment deviation")
-
-class IMUData(BaseModel):
-    timestamp_ms: int
-    yaw: float
-    pitch: float
-    roll: float
-    accel_x_g: float
-    accel_y_g: float
-    accel_z_g: float
-    total_g: float
-    impact_detected: bool = False
-
-class SessionStartRequest(BaseModel):
-    athlete_name: str = "Athlete"
-    sport: str = "bowling" # bowling | batting | basketball | badminton
-    dominant_hand: str = "right" # right | left
-    skill_level: str = "intermediate"
-
-class TelemetryIngestFrame(BaseModel):
-    session_id: str
-    timestamp: float
-    angles: JointAngles
-    hand_speed: float
-    phase: str
-    raw_landmarks: Optional[List[Dict[str, float]]] = None
-
-class SessionSummaryResponse(BaseModel):
-    session_id: str
-    athlete_name: str
-    sport: str
-    duration_seconds: int
-    actions_logged: int
-    overall_score: int
-    breakdown: Dict[str, int]
-    warnings_count: Dict[str, int]
-    key_strengths: List[str]
-    vulnerabilities: List[str]
-    prescribed_drills: List[Dict[str, str]]
+from biomechanics.kinematics import extract_joint_kinematics
+from biomechanics.scoring import JointAngles, score_technique, TechniqueScoreResult
+from schemas.session import (
+    JointAnglesModel,
+    IMUDataModel,
+    SessionStartRequest,
+    TelemetryIngestFrame,
+    CoachReviewUpdateRequest,
+    SessionSummaryResponse
+)
+from api.routes import router as api_router, sessions_db
 
 # =============================================================================
-# Global In-Memory State & Connection Hub
+# Global Connection Hub & In-Memory State
 # =============================================================================
 
 class ConnectionManager:
     def __init__(self):
         self.hardware_clients: List[WebSocket] = []
         self.frontend_clients: List[WebSocket] = []
-        self.latest_imu: Optional[IMUData] = None
-        self.active_sessions: Dict[str, Dict[str, Any]] = {}
+        self.latest_imu: Optional[IMUDataModel] = None
         self.lock = asyncio.Lock()
 
     async def connect_hardware(self, websocket: WebSocket):
@@ -118,66 +88,6 @@ class ConnectionManager:
 
 manager = ConnectionManager()
 
-# =============================================================================
-# Mathematical Kinematic Analysis Heuristics
-# =============================================================================
-
-def calculate_technique_score(angles: JointAngles, sport: str, hand_speed: float) -> tuple[int, Dict[str, int], List[str]]:
-    warnings = []
-    
-    # 1. Posture Score
-    if sport == "bowling":
-        # Straight bowling arm compliance (ICC legal 15 deg rule)
-        elbow_score = max(0, 100 - max(0, 160 - angles.elbow_angle) * 3.0)
-        if angles.elbow_angle < 145:
-            warnings.append("Illegal elbow flexion detected (Chucking risk)")
-        
-        # Front landing knee brace
-        if angles.knee_angle > 0:
-            knee_score = max(0, 100 - max(0, 138 - angles.knee_angle) * 2.2)
-            if angles.knee_angle < 125:
-                warnings.append("Collapsed front landing knee")
-        else:
-            knee_score = 90
-            
-        # Lateral spine tilt
-        spine_score = 100 if angles.spine_tilt <= 28 else max(0, 100 - (angles.spine_tilt - 28) * 4)
-        if angles.spine_tilt > 32:
-            warnings.append("Excessive lateral trunk tilt")
-
-        shoulder_score = max(0, 100 - max(0, angles.shoulder_alignment - 20) * 2.0)
-        
-        posture = int(elbow_score * 0.6 + spine_score * 0.4)
-        stability = int(knee_score * 0.7 + spine_score * 0.3)
-        alignment = int(shoulder_score)
-        efficiency = min(100, int(hand_speed * 70) + 30)
-
-    else: # Cricket Batting
-        hand_active = hand_speed >= 0.35
-        elbow_score = 95 if angles.elbow_angle >= 70 else 60
-        if angles.elbow_angle < 60:
-            warnings.append("Low bat lift backswing")
-            
-        knee_score = 95 if (angles.knee_angle > 0 and angles.knee_angle <= 140) else 75
-        if angles.knee_angle > 155:
-            warnings.append("Stiff front-foot landing stride")
-            
-        spine_score = max(0, 100 - max(0, angles.spine_tilt - 16) * 5)
-        shoulder_score = max(0, 100 - max(0, angles.shoulder_alignment - 15) * 3)
-
-        posture = int(elbow_score * 0.5 + spine_score * 0.5)
-        stability = int(knee_score)
-        alignment = int(shoulder_score)
-        efficiency = 90 if hand_active else 40
-
-    overall = int(posture * 0.30 + alignment * 0.25 + stability * 0.25 + efficiency * 0.20)
-    breakdown = {
-        "posture": posture,
-        "alignment": alignment,
-        "stability": stability,
-        "efficiency": efficiency
-    }
-    return overall, breakdown, warnings
 
 # =============================================================================
 # Application Lifecycle & Endpoints
@@ -191,7 +101,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Kinectra Hardware & Biomechanics Gateway",
-    version="1.0.0",
+    version="2.0.0",
     description="High-frequency telemetry gateway integrating edge IoT IMU hardware with computer vision pose analysis.",
     lifespan=lifespan
 )
@@ -204,14 +114,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Mount modular vision, biomechanics, and session router
+app.include_router(api_router)
+
 @app.get("/health")
 async def health_check():
     return {
         "status": "online",
         "service": "kinectra-backend-gateway",
+        "version": "2.0.0",
         "hardware_nodes_connected": len(manager.hardware_clients),
         "frontend_clients_connected": len(manager.frontend_clients),
-        "active_sessions": len(manager.active_sessions),
+        "active_sessions": len(sessions_db),
         "imu_active": manager.latest_imu is not None
     }
 
@@ -228,7 +142,7 @@ async def websocket_hardware_endpoint(websocket: WebSocket):
             raw_text = await websocket.receive_text()
             try:
                 data = json.loads(raw_text)
-                imu_frame = IMUData(
+                imu_frame = IMUDataModel(
                     timestamp_ms=data.get("ts", int(time.time() * 1000)),
                     yaw=data.get("euler", {}).get("y", 0.0),
                     pitch=data.get("euler", {}).get("p", 0.0),
@@ -267,20 +181,24 @@ async def websocket_frontend_endpoint(websocket: WebSocket):
         manager.disconnect_frontend(websocket)
 
 # =============================================================================
-# Session REST APIs
+# Singular `/api/session` Compatibility Endpoints
 # =============================================================================
 
 @app.post("/api/session/start")
-async def start_session(req: SessionStartRequest):
+async def legacy_start_session(req: SessionStartRequest):
     session_id = str(uuid.uuid4())
-    manager.active_sessions[session_id] = {
+    sessions_db[session_id] = {
+        "id": session_id,
         "athlete_name": req.athlete_name,
         "sport": req.sport,
         "dominant_hand": req.dominant_hand,
         "skill_level": req.skill_level,
         "start_time": time.time(),
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "status": "active",
         "frames": [],
-        "warnings_log": {}
+        "warnings_log": {},
+        "coach_reviews": []
     }
     return {
         "status": "success",
@@ -289,21 +207,27 @@ async def start_session(req: SessionStartRequest):
     }
 
 @app.post("/api/session/frame")
-async def ingest_frame(frame: TelemetryIngestFrame):
-    session = manager.active_sessions.get(frame.session_id)
+async def legacy_ingest_frame(frame: TelemetryIngestFrame):
+    session = sessions_db.get(frame.session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session ID not found")
 
-    overall, breakdown, warnings = calculate_technique_score(
-        frame.angles, session["sport"], frame.hand_speed
+    angles = JointAngles(
+        elbow_angle=frame.angles.elbow_angle,
+        knee_angle=frame.angles.knee_angle,
+        spine_tilt=frame.angles.spine_tilt,
+        shoulder_alignment=frame.angles.shoulder_alignment
+    )
+    score_res: TechniqueScoreResult = score_technique(
+        angles, sport=session["sport"], hand_speed=frame.hand_speed
     )
 
     # Log warnings
-    for w in warnings:
+    for w in score_res.warnings:
         session["warnings_log"][w] = session["warnings_log"].get(w, 0) + 1
 
     # If critical deviation detected, trigger physical haptic pulse on wearable
-    if "Illegal elbow flexion detected (Chucking risk)" in warnings or "Collapsed front landing knee" in warnings:
+    if any("elbow" in w.lower() or "chucking" in w.lower() or "collapsed" in w.lower() for w in score_res.warnings):
         await manager.send_hardware_command({
             "cmd": "HAPTIC_PULSE",
             "duration_ms": 300
@@ -314,9 +238,9 @@ async def ingest_frame(frame: TelemetryIngestFrame):
         "angles": frame.angles.model_dump(),
         "hand_speed": frame.hand_speed,
         "phase": frame.phase,
-        "overall_score": overall,
-        "breakdown": breakdown,
-        "warnings": warnings,
+        "overall_score": score_res.overall_score,
+        "breakdown": score_res.breakdown,
+        "warnings": score_res.warnings,
         "imu": manager.latest_imu.model_dump() if manager.latest_imu else None
     }
     session["frames"].append(frame_record)
@@ -329,14 +253,14 @@ async def ingest_frame(frame: TelemetryIngestFrame):
     })
 
     return {
-        "overall_score": overall,
-        "breakdown": breakdown,
-        "warnings": warnings
+        "overall_score": score_res.overall_score,
+        "breakdown": score_res.breakdown,
+        "warnings": score_res.warnings
     }
 
 @app.post("/api/session/{session_id}/end", response_model=SessionSummaryResponse)
-async def end_session(session_id: str):
-    session = manager.active_sessions.get(session_id)
+async def legacy_end_session(session_id: str):
+    session = sessions_db.get(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session ID not found")
 
@@ -354,7 +278,6 @@ async def end_session(session_id: str):
         avg_overall = 85
         avg_posture, avg_alignment, avg_stability, avg_efficiency = 85, 85, 85, 85
 
-    # Generate Strengths & Drill prescriptions
     strengths = []
     if avg_posture >= 80:
         strengths.append("High upper-body kinematic alignment through release")
@@ -384,6 +307,8 @@ async def end_session(session_id: str):
         }
     ]
 
+    session["status"] = "completed"
+
     return SessionSummaryResponse(
         session_id=session_id,
         athlete_name=session["athlete_name"],
@@ -400,8 +325,37 @@ async def end_session(session_id: str):
         warnings_count=session["warnings_log"],
         key_strengths=strengths,
         vulnerabilities=vulnerabilities,
-        prescribed_drills=drills
+        prescribed_drills=drills,
+        review_status=session.get("review_status"),
+        coach_feedback=session.get("coach_feedback")
     )
+
+@app.delete("/api/session/{session_id}")
+async def legacy_delete_session(session_id: str):
+    if session_id not in sessions_db:
+        raise HTTPException(status_code=404, detail="Session not found")
+    del sessions_db[session_id]
+    return {"success": True, "id": session_id}
+
+@app.patch("/api/session/{session_id}/review")
+async def legacy_review_session(session_id: str, req: CoachReviewUpdateRequest):
+    session = sessions_db.get(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    if req.coach_confirmation:
+        session["review_status"] = req.coach_confirmation
+        session["status"] = "confirmed_deflection" if req.coach_confirmation == "confirmed" else "overruled_form_ok"
+
+    if req.feedback_text:
+        session["coach_feedback"] = req.feedback_text
+
+    return {
+        "success": True,
+        "session_id": session_id,
+        "review_status": session.get("review_status"),
+        "coach_feedback": session.get("coach_feedback")
+    }
 
 if __name__ == "__main__":
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)

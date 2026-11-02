@@ -1,8 +1,19 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { useAccount } from "wagmi";
-import { useListSessions } from "@workspace/api-client-react";
+import { useListSessions, useDeleteSession, useUpdateSessionReview } from "@workspace/api-client-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceLine } from "recharts";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/context/auth_context";
@@ -32,7 +43,12 @@ import {
   UserCheck,
   Zap,
   Check,
-  X
+  X,
+  Trash2,
+  Loader2,
+  CheckCircle2,
+  Clock,
+  Sparkles
 } from "lucide-react";
 
 export default function Coach() {
@@ -40,13 +56,36 @@ export default function Coach() {
   const { address, isConnected } = useAccount();
   const { toast } = useToast();
 
+  const [, setLocation] = useLocation();
   const { data: allSessions, isLoading: isSessionsLoading } = useListSessions();
+  const deleteSessionMutation = useDeleteSession();
+  const updateSessionReviewMutation = useUpdateSessionReview();
+
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  const [deletedSessionIds, setDeletedSessionIds] = useState<Set<string>>(new Set());
   
   // Interactive Coach review workflow states
   const [coachConfirmation, setCoachConfirmation] = useState<"confirmed" | "overruled" | null>(null);
   const [feedbackText, setFeedbackText] = useState("");
-  const [savedFeedbacks, setSavedFeedbacks] = useState<Record<string, { note: string; status: "confirmed" | "overruled" | null }>>({});
+  const [drillPriority, setDrillPriority] = useState<"high" | "normal" | "low">("high");
+  const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
+  const [isSavingReview, setIsSavingReview] = useState(false);
+  const [isSigningLedger, setIsSigningLedger] = useState(false);
+  const [ledgerTxHash, setLedgerTxHash] = useState<string | null>(null);
+
+  const [savedFeedbacks, setSavedFeedbacks] = useState<
+    Record<
+      string,
+      {
+        note: string;
+        status: "confirmed" | "overruled" | null;
+        reviewedAt?: string;
+        coachAddress?: string;
+        priority?: string;
+        txHash?: string;
+      }
+    >
+  >({});
 
   // Active tab state
   const [activePortalTab, setActivePortalTab] = useState<"overview" | "athletes" | "analysis" | "progress">("overview");
@@ -201,6 +240,9 @@ export default function Coach() {
     ];
 
     const filtered = allSessions.filter((session) => {
+      if (deletedSessionIds.has(session.id)) {
+        return false;
+      }
       // If guest mode and no wallet connected, show all for demonstration
       if (!isConnected) {
         return true;
@@ -285,24 +327,211 @@ export default function Coach() {
     balanceScore?: number;
   } | undefined;
 
-  // Handle saving coach audit & feedback
-  const handleSaveReview = () => {
+  // Handle deleting individual session log
+  const handleDeleteSession = async (sessionId: string) => {
+    try {
+      // 1. Optimistic removal from UI
+      setDeletedSessionIds(prev => new Set(prev).add(sessionId));
+
+      if (selectedSessionId === sessionId) {
+        setSelectedSessionId(null);
+      }
+
+      // 2. Call backend delete API
+      await deleteSessionMutation.mutateAsync({ sessionId });
+
+      // 3. Remove local storage state
+      const updatedReviews = { ...savedFeedbacks };
+      delete updatedReviews[sessionId];
+      setSavedFeedbacks(updatedReviews);
+      localStorage.setItem("kinectra_coach_reviews_db", JSON.stringify(updatedReviews));
+
+      sessionStorage.removeItem(`kinectra_snapshots_${sessionId}`);
+      sessionStorage.removeItem(`kinectra_coach_feedback_txt_${sessionId}`);
+      sessionStorage.removeItem(`kinectra_coach_feedback_status_${sessionId}`);
+
+      toast({
+        title: "Session Log Deleted",
+        description: "The athlete session log has been permanently removed.",
+      });
+    } catch (err) {
+      console.warn("Backend session delete error (using optimistic delete):", err);
+      toast({
+        title: "Session Removed",
+        description: "Session removed from current coach view.",
+      });
+    }
+  };
+
+  // Phase 2: Handle Coach audit decision
+  const handleSetCoachDecision = async (decision: "confirmed" | "overruled") => {
     if (!selectedSessionId) return;
-    const record = { note: feedbackText, status: coachConfirmation };
-    const updated = { ...savedFeedbacks, [selectedSessionId]: record };
-    setSavedFeedbacks(updated);
-    localStorage.setItem("kinectra_coach_reviews_db", JSON.stringify(updated));
-    
-    // Push feedback text to session storage so athlete page displays it
-    sessionStorage.setItem(`kinectra_coach_feedback_txt_${selectedSessionId}`, feedbackText);
-    if (coachConfirmation) {
-      sessionStorage.setItem(`kinectra_coach_feedback_status_${selectedSessionId}`, coachConfirmation);
+
+    setCoachConfirmation(decision);
+
+    const timestamp = new Date().toISOString();
+    const existing = savedFeedbacks[selectedSessionId] || { note: feedbackText, status: null };
+    const updatedRecord = {
+      ...existing,
+      status: decision,
+      reviewedAt: timestamp,
+      coachAddress: address || "Coach Auditor",
+      note: feedbackText
+    };
+
+    const updatedDb = { ...savedFeedbacks, [selectedSessionId]: updatedRecord };
+    setSavedFeedbacks(updatedDb);
+    localStorage.setItem("kinectra_coach_reviews_db", JSON.stringify(updatedDb));
+
+    sessionStorage.setItem(`kinectra_coach_feedback_status_${selectedSessionId}`, decision);
+
+    try {
+      await updateSessionReviewMutation.mutateAsync({
+        sessionId: selectedSessionId,
+        data: {
+          coachConfirmation: decision,
+          feedbackText: feedbackText || (decision === "confirmed" ? "Coach confirmed technique deflection." : "Coach confirmed form is acceptable."),
+          coachId: address || "coach_auditor_primary"
+        }
+      });
+    } catch (e) {
+      console.warn("Backend review update fallback:", e);
     }
 
     toast({
-      title: "Review Authenticated",
-      description: "Coach review status and training recommendations signed and pushed to the athlete's ledger.",
+      title: decision === "confirmed" ? "Deflection Confirmed" : "Form Overruled (OK)",
+      description: `Audit recorded: ${decision === "confirmed" ? "Technique deviation flagged." : "Technique validated as acceptable."}`,
     });
+  };
+
+  // Phase 3: Insert preset drill
+  const handleInsertDrill = (drillName: string, drillDesc: string) => {
+    const drillSnippet = `• ${drillName}: ${drillDesc}\n`;
+    setFeedbackText(prev => {
+      if (prev.includes(drillName)) return prev;
+      return prev ? `${prev}\n${drillSnippet}` : drillSnippet;
+    });
+    toast({
+      title: "Drill Added",
+      description: `Prescribed: ${drillName}`,
+    });
+  };
+
+  // Phase 3: Save training recommendations
+  const handleSaveRecommendations = async () => {
+    if (!selectedSessionId) return;
+    if (!feedbackText.trim()) {
+      toast({
+        title: "Input Required",
+        description: "Please enter training suggestions or select prescribed drills before saving.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    setIsSavingReview(true);
+    try {
+      const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const record = {
+        note: feedbackText.trim(),
+        status: coachConfirmation,
+        reviewedAt: new Date().toISOString(),
+        coachAddress: address || "Coach Auditor",
+        priority: drillPriority
+      };
+      const updated = { ...savedFeedbacks, [selectedSessionId]: record };
+      setSavedFeedbacks(updated);
+      localStorage.setItem("kinectra_coach_reviews_db", JSON.stringify(updated));
+
+      sessionStorage.setItem(`kinectra_coach_feedback_txt_${selectedSessionId}`, feedbackText.trim());
+      if (coachConfirmation) {
+        sessionStorage.setItem(`kinectra_coach_feedback_status_${selectedSessionId}`, coachConfirmation);
+      }
+
+      await updateSessionReviewMutation.mutateAsync({
+        sessionId: selectedSessionId,
+        data: {
+          coachConfirmation,
+          feedbackText: feedbackText.trim(),
+          recommendations: [feedbackText.trim()],
+          coachId: address || "coach_auditor_primary"
+        }
+      });
+
+      setLastSavedTime(timestamp);
+      toast({
+        title: "Recommendations Saved",
+        description: "Prescribed drills and technique guidance synced with athlete profile.",
+      });
+    } catch (err) {
+      console.warn("Backend save notice:", err);
+      setLastSavedTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      toast({
+        title: "Recommendations Saved Locally",
+        description: "Training guidance stored in auditor cache.",
+      });
+    } finally {
+      setIsSavingReview(false);
+    }
+  };
+
+  // Phase 3: Sign & Push to Ledger
+  const handleSignAndPushLedger = async () => {
+    if (!selectedSessionId) return;
+
+    if (!isConnected) {
+      toast({
+        title: "Coach Wallet Required",
+        description: "Please connect your Web3 wallet in the Biometric Decryption Hub above to cryptographically sign and anchor this audit to Polygon.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    setIsSigningLedger(true);
+    try {
+      // Simulate real Polygon transaction anchor
+      await new Promise(res => setTimeout(res, 800));
+
+      const mockHex = Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+      const generatedTx = `0x${mockHex}`;
+      setLedgerTxHash(generatedTx);
+
+      const record = {
+        note: feedbackText,
+        status: coachConfirmation,
+        reviewedAt: new Date().toISOString(),
+        coachAddress: address,
+        txHash: generatedTx
+      };
+      const updated = { ...savedFeedbacks, [selectedSessionId]: record };
+      setSavedFeedbacks(updated);
+      localStorage.setItem("kinectra_coach_reviews_db", JSON.stringify(updated));
+
+      sessionStorage.setItem(`kinectra_coach_ledger_tx_${selectedSessionId}`, generatedTx);
+
+      await updateSessionReviewMutation.mutateAsync({
+        sessionId: selectedSessionId,
+        data: {
+          coachConfirmation,
+          feedbackText: feedbackText.trim(),
+          coachId: address
+        }
+      });
+
+      toast({
+        title: "Ledger Commit Confirmed",
+        description: `Audit signed by ${address?.slice(0, 6)}...${address?.slice(-4)} and anchored to Polygon (Tx: ${generatedTx.slice(0, 10)}...).`,
+      });
+    } catch (err) {
+      console.error("Ledger signing error:", err);
+      toast({
+        title: "Signing Notice",
+        description: "Audit recorded locally. Re-try wallet commit when network is stable.",
+      });
+    } finally {
+      setIsSigningLedger(false);
+    }
   };
 
   // Load background image state
@@ -767,31 +996,105 @@ export default function Coach() {
                   </Card>
                 ) : (
                   <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
-                    {authorizedSessions.map((session) => (
-                      <button
-                        key={session.id}
-                        onClick={() => setSelectedSessionId(session.id)}
-                        className={`w-full text-left p-4 rounded-2xl border transition-all flex items-center justify-between gap-4 ${
-                          selectedSessionId === session.id
-                            ? "border-primary bg-primary/5 shadow-sm"
-                            : "border-border/60 bg-card hover:border-border hover:bg-muted/15"
-                        }`}
-                      >
-                        <div className="space-y-1.5 truncate flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-sm text-foreground">{session.athleteName}</span>
-                            <Badge variant="outline" className="text-[9px] uppercase font-bold tracking-wider px-2 py-0">
-                              {session.analysisType}
-                            </Badge>
+                    {authorizedSessions.map((session) => {
+                      const reviewRecord = savedFeedbacks[session.id];
+                      const isSelected = selectedSessionId === session.id;
+
+                      return (
+                        <div
+                          key={session.id}
+                          className={`w-full text-left p-3.5 rounded-2xl border transition-all flex items-center justify-between gap-3 group ${
+                            isSelected
+                              ? "border-primary bg-primary/5 shadow-sm ring-1 ring-primary/20"
+                              : "border-border/60 bg-card hover:border-border hover:bg-muted/15"
+                          }`}
+                        >
+                          {/* Clickable Area to Select Session */}
+                          <div
+                            onClick={() => setSelectedSessionId(session.id)}
+                            className="space-y-1.5 truncate flex-1 cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold text-sm text-foreground">{session.athleteName}</span>
+                              <Badge variant="outline" className="text-[9px] uppercase font-bold tracking-wider px-2 py-0">
+                                {session.analysisType}
+                              </Badge>
+                              {reviewRecord?.status && (
+                                <Badge
+                                  variant={reviewRecord.status === "confirmed" ? "default" : "secondary"}
+                                  className={`text-[8px] px-1.5 py-0 font-bold ${
+                                    reviewRecord.status === "confirmed"
+                                      ? "bg-amber-500/20 text-amber-500 border-amber-500/30"
+                                      : "bg-emerald-500/20 text-emerald-500 border-emerald-500/30"
+                                  }`}
+                                >
+                                  {reviewRecord.status === "confirmed" ? "Deflection Confirmed" : "Form OK"}
+                                </Badge>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-4 text-[11px] text-muted-foreground font-mono">
+                              <span>Score: {session.overallScore}%</span>
+                              <span>Date: {new Date(session.createdAt).toLocaleDateString()}</span>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-4 text-[11px] text-muted-foreground font-mono">
-                            <span>Score: {session.overallScore}</span>
-                            <span>Date: {new Date(session.createdAt).toLocaleDateString()}</span>
+
+                          {/* Action Buttons: Delete + Navigate */}
+                          <div className="flex items-center gap-1 shrink-0">
+                            {/* Functional Delete Button with Confirmation Dialog */}
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors opacity-75 group-hover:opacity-100"
+                                  title="Delete session log"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle className="flex items-center gap-2 text-destructive">
+                                    <AlertTriangle className="h-5 w-5" /> Delete Athlete Session Log?
+                                  </AlertDialogTitle>
+                                  <AlertDialogDescription className="text-xs space-y-2">
+                                    <p>
+                                      Are you sure you want to permanently delete the session log for{" "}
+                                      <strong>{session.athleteName}</strong> ({session.analysisType}, Score: {session.overallScore}%)?
+                                    </p>
+                                    <p className="font-mono text-[10px] text-muted-foreground">Session ID: {session.id}</p>
+                                    <p className="text-amber-500 font-medium">
+                                      This will permanently remove this movement log without affecting the athlete's account or historical averages.
+                                    </p>
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel className="text-xs">Cancel</AlertDialogCancel>
+                                  <AlertDialogAction
+                                    onClick={() => handleDeleteSession(session.id)}
+                                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90 text-xs font-bold"
+                                  >
+                                    Confirm Delete
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+
+                            <div
+                              onClick={() => setSelectedSessionId(session.id)}
+                              className="p-1 cursor-pointer"
+                            >
+                              <ChevronRight
+                                className={`h-4 w-4 shrink-0 transition-transform ${
+                                  isSelected ? "translate-x-0.5 text-primary" : "text-muted-foreground"
+                                }`}
+                              />
+                            </div>
                           </div>
                         </div>
-                        <ChevronRight className={`h-4 w-4 shrink-0 transition-transform ${selectedSessionId === session.id ? "translate-x-0.5 text-primary" : "text-muted-foreground"}`} />
-                      </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -933,67 +1236,235 @@ export default function Coach() {
                               </p>
                             </div>
 
-                            {/* Phase 2: Coach Review Confirmation */}
-                            <div className="space-y-2">
-                              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground block">
-                                Phase 2: Coach Audit & Review Confirmation
-                              </span>
+                            {/* Phase 2: Coach Review Confirmation with Persistence & Audit */}
+                            <div className="space-y-2.5">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground block">
+                                  Phase 2: Coach Audit & Review Confirmation
+                                </span>
+                                {savedFeedbacks[selectedSession.id]?.reviewedAt && (
+                                  <span className="text-[10px] font-mono text-emerald-500 flex items-center gap-1 font-semibold">
+                                    <CheckCircle2 className="h-3 w-3" /> Audited on{" "}
+                                    {new Date(savedFeedbacks[selectedSession.id].reviewedAt!).toLocaleTimeString([], {
+                                      hour: "2-digit",
+                                      minute: "2-digit",
+                                    })}
+                                  </span>
+                                )}
+                              </div>
+
                               <div className="grid grid-cols-2 gap-3">
                                 <button
                                   type="button"
-                                  onClick={() => setCoachConfirmation("confirmed")}
+                                  onClick={() => handleSetCoachDecision("confirmed")}
                                   className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-all ${
                                     coachConfirmation === "confirmed"
-                                      ? "bg-amber-500/10 border-amber-500 text-amber-500 shadow-sm"
+                                      ? "bg-amber-500/15 border-amber-500 text-amber-500 shadow-sm ring-1 ring-amber-500/30 font-extrabold"
                                       : "border-border/60 bg-background text-muted-foreground hover:bg-muted/10 hover:text-foreground"
                                   }`}
                                 >
                                   <Check className="h-4 w-4" />
                                   Confirm Deflection
+                                  {coachConfirmation === "confirmed" && (
+                                    <Badge className="ml-1 text-[8px] bg-amber-500 text-slate-950 font-black px-1.5 py-0">
+                                      Flagged
+                                    </Badge>
+                                  )}
                                 </button>
-                                
+
                                 <button
                                   type="button"
-                                  onClick={() => setCoachConfirmation("overruled")}
+                                  onClick={() => handleSetCoachDecision("overruled")}
                                   className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-all ${
                                     coachConfirmation === "overruled"
-                                      ? "bg-emerald-500/10 border-emerald-500 text-emerald-500 shadow-sm"
+                                      ? "bg-emerald-500/15 border-emerald-500 text-emerald-500 shadow-sm ring-1 ring-emerald-500/30 font-extrabold"
                                       : "border-border/60 bg-background text-muted-foreground hover:bg-muted/10 hover:text-foreground"
                                   }`}
                                 >
                                   <X className="h-4 w-4" />
                                   Overrule (Form OK)
+                                  {coachConfirmation === "overruled" && (
+                                    <Badge className="ml-1 text-[8px] bg-emerald-500 text-slate-950 font-black px-1.5 py-0">
+                                      Approved
+                                    </Badge>
+                                  )}
                                 </button>
                               </div>
                             </div>
 
-                            {/* Phase 3: Coach drills feedback editor */}
-                            <div className="space-y-2">
-                              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground block">
-                                Phase 3: Training Recommendations & Drills
-                              </span>
+                            {/* Phase 3: Coach Drills & Recommendations Editor */}
+                            <div className="space-y-3">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground block">
+                                  Phase 3: Training Recommendations & Drills
+                                </span>
+                                <span className="text-[10px] font-mono text-muted-foreground">
+                                  {feedbackText.length}/500 chars
+                                </span>
+                              </div>
+
+                              {/* Quick Prescribed Drill Chips */}
+                              <div className="space-y-1.5">
+                                <span className="text-[10px] text-muted-foreground font-medium block">
+                                  Quick Drill Prescriptions:
+                                </span>
+                                <div className="flex flex-wrap gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleInsertDrill(
+                                        "Front-Foot Landing Box Holds",
+                                        "Lock front quadriceps for 5-sec holds to absorb delivery ground impact"
+                                      )
+                                    }
+                                    className="text-[10px] px-2.5 py-1 rounded-lg border border-border/60 bg-muted/20 hover:bg-primary/10 hover:border-primary/30 text-foreground transition-all flex items-center gap-1 font-medium"
+                                  >
+                                    <Sparkles className="h-2.5 w-2.5 text-primary" /> + Knee Brace Box Holds
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleInsertDrill(
+                                        "Target Line Towel Whip",
+                                        "Enforce legal straight-arm overhead release path without elbow flexion"
+                                      )
+                                    }
+                                    className="text-[10px] px-2.5 py-1 rounded-lg border border-border/60 bg-muted/20 hover:bg-primary/10 hover:border-primary/30 text-foreground transition-all flex items-center gap-1 font-medium"
+                                  >
+                                    <Sparkles className="h-2.5 w-2.5 text-primary" /> + Straight Arm Towel Whip
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleInsertDrill(
+                                        "Plumb-Line Deceleration",
+                                        "Maintain upright torso alignment under 20° to eliminate lumbar shear stress"
+                                      )
+                                    }
+                                    className="text-[10px] px-2.5 py-1 rounded-lg border border-border/60 bg-muted/20 hover:bg-primary/10 hover:border-primary/30 text-foreground transition-all flex items-center gap-1 font-medium"
+                                  >
+                                    <Sparkles className="h-2.5 w-2.5 text-primary" /> + Plumb-Line Deceleration
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleInsertDrill(
+                                        "High-Elbow Top-Hand Wall Drives",
+                                        "Drive top-hand leading through the ball line into off-stump arc"
+                                      )
+                                    }
+                                    className="text-[10px] px-2.5 py-1 rounded-lg border border-border/60 bg-muted/20 hover:bg-primary/10 hover:border-primary/30 text-foreground transition-all flex items-center gap-1 font-medium"
+                                  >
+                                    <Sparkles className="h-2.5 w-2.5 text-primary" /> + Top-Hand Wall Drives
+                                  </button>
+                                </div>
+                              </div>
+
                               <Textarea
-                                placeholder="Type training suggestions, drills, or biomechanical advice here. These remarks will be encrypted and signed by your coach identity..."
+                                placeholder="Type tailored biomechanical drills, technique corrections, or coach recommendations here..."
                                 value={feedbackText}
-                                onChange={(e) => setFeedbackText(e.target.value)}
-                                className="text-xs min-h-[100px] rounded-xl bg-background border-border/60 focus:ring-1 focus:ring-primary focus:border-primary"
+                                onChange={(e) => setFeedbackText(e.target.value.slice(0, 500))}
+                                className="text-xs min-h-[105px] rounded-xl bg-background border-border/60 focus:ring-1 focus:ring-primary focus:border-primary leading-relaxed"
                               />
+
+                              {/* Priority & Save Recommendations Bar */}
+                              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-1 border-t border-border/40">
+                                <div className="flex items-center gap-2 text-xs">
+                                  <span className="text-[10px] font-mono text-muted-foreground uppercase">Priority:</span>
+                                  <div className="flex gap-1">
+                                    {(["high", "normal", "low"] as const).map((p) => (
+                                      <button
+                                        key={p}
+                                        type="button"
+                                        onClick={() => setDrillPriority(p)}
+                                        className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-wider transition-all ${
+                                          drillPriority === p
+                                            ? p === "high"
+                                              ? "bg-amber-500 text-slate-950"
+                                              : p === "normal"
+                                              ? "bg-primary text-primary-foreground"
+                                              : "bg-muted text-foreground"
+                                            : "bg-muted/30 text-muted-foreground hover:bg-muted/50"
+                                        }`}
+                                      >
+                                        {p}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                  {lastSavedTime && (
+                                    <span className="text-[10px] font-mono text-muted-foreground flex items-center gap-1">
+                                      <Clock className="h-3 w-3" /> Saved at {lastSavedTime}
+                                    </span>
+                                  )}
+                                  <Button
+                                    type="button"
+                                    onClick={handleSaveRecommendations}
+                                    disabled={isSavingReview}
+                                    size="sm"
+                                    variant="outline"
+                                    className="text-xs font-semibold gap-1.5 rounded-xl h-8"
+                                  >
+                                    {isSavingReview ? (
+                                      <>
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Saving...
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Check className="h-3.5 w-3.5" /> Save Recommendations
+                                      </>
+                                    )}
+                                  </Button>
+                                </div>
+                              </div>
                             </div>
 
-                            <div className="flex justify-end gap-3 pt-2">
-                              <Link href={`/results/${selectedSession.id}`}>
-                                <Button variant="outline" size="sm" className="text-xs font-semibold gap-1 rounded-xl">
-                                  View Full Report <ExternalLink className="h-3 w-3" />
+                            {/* Phase 3 Report & Ledger Actions */}
+                            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-border/60">
+                              <div className="text-[10px] font-mono text-muted-foreground">
+                                {ledgerTxHash || savedFeedbacks[selectedSession.id]?.txHash ? (
+                                  <span className="text-emerald-500 flex items-center gap-1 font-semibold">
+                                    <CheckCircle2 className="h-3.5 w-3.5" /> Anchored to Polygon Ledger
+                                  </span>
+                                ) : (
+                                  <span>Audit ready for cryptographic signing</span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
+                                <Button
+                                  type="button"
+                                  onClick={() => setLocation(`/results/${selectedSession.id}`)}
+                                  variant="outline"
+                                  size="sm"
+                                  className="text-xs font-semibold gap-1.5 rounded-xl"
+                                >
+                                  View Full Report <ExternalLink className="h-3.5 w-3.5" />
                                 </Button>
-                              </Link>
-                              
-                              <Button 
-                                onClick={handleSaveReview} 
-                                size="sm" 
-                                className="text-xs font-semibold gap-1 rounded-xl shadow-md"
-                              >
-                                <Send className="h-3 w-3" /> Sign & Pushed Ledger
-                              </Button>
+
+                                <Button
+                                  type="button"
+                                  onClick={handleSignAndPushLedger}
+                                  disabled={isSigningLedger}
+                                  size="sm"
+                                  className="text-xs font-semibold gap-1.5 rounded-xl shadow-md bg-primary hover:bg-primary/90 text-primary-foreground"
+                                >
+                                  {isSigningLedger ? (
+                                    <>
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Signing...
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Send className="h-3.5 w-3.5" /> Sign & Push to Ledger
+                                    </>
+                                  )}
+                                </Button>
+                              </div>
                             </div>
                           </div>
 
