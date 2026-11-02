@@ -56,3 +56,18 @@ This document outlines the complete electronic, electromechanical, and enclosure
 2. **Wrist Band Harness (Bowling Mode)**:
    - Form factor: Ergonomic curved wrist cradle with dual hook-and-loop neoprene strap.
    - Total weight on wrist: $36\text{ grams}$ (neutral swing balance verified).
+
+
+---
+
+## 4. BatSense V2 (OLED & Acoustic Coaching Revision)
+
+The BatSense V2 module extends the hardware architecture for direct on-bat telemetry and acoustic coaching without requiring an external screen:
+
+| Item | Component | Function | Operating Voltage | Interface |
+| :--- | :--- | :--- | :--- | :--- |
+| **DISP1** | SSD1306 0.96" OLED | Real-time on-bat shot metrics & session state | $3.3\text{--}5.0\text{ V}$ | I2C ($0\text{x3C}$, $400\text{ kHz}$) |
+| **SPK1** | HYT-1203C Active Buzzer | High-decibel audio coaching rhythms & deviation beeps | $3.3\text{--}5.0\text{ V}$ | Switched DC via Q2 |
+| **Q2** | 2N2222 NPN Transistor | Low-side active buzzer driver | $V_{CEO} = 40\text{ V}, I_C = 800\text{ mA}$ | TO-92 (1kΩ base resistor) |
+| **LED2-5**| 3mm Diffused LEDs | 4-Color system state (Green 25, Blue 26, Red 27, Yellow 32) | $2.0\text{--}3.2\text{ V}$ | GPIO via 220Ω resistors |
+| **BTN1-2**| 6x6mm Tactile Buttons | Start/Stop (GPIO 18) & Activity Selector (GPIO 19) | $3.3\text{ V}$ | Active-low internal pullup |

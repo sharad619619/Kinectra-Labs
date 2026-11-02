@@ -1,65 +1,60 @@
-# Kinectra Backend Gateway & Sensor Fusion Service
+# KINECTRA LABS — Dual-Service Backend Architecture
 
-FastAPI async microservice responsible for real-time ESP32 hardware telemetry ingestion, 200 Hz IMU buffer management, optical joint angle calculation, tactile haptic alert triggering, and post-session scouting report synthesis.
+The KINECTRA backend architecture is partitioned into two specialized services to optimize for both high-concurrency real-time WebSocket sensor streaming and relational session management:
 
----
-
-## 1. Quickstart & Installation
-
-### Prerequisites
-* Python 3.10+
-* Virtual environment (`venv`)
-
-### Setup Commands
-```bash
-# Navigate to backend directory
-cd backend
-
-# Create and activate virtual environment
-python -m venv venv
-# On Windows:
-.\venv\Scripts\activate
-# On Linux/macOS:
-source venv/bin/activate
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Start Gateway Server on Port 8000
-python main.py
+```text
+                  +-----------------------------------+
+                  |   KINECTRA Unified Backend Suite   |
+                  +-----------------+-----------------+
+                                    |
+            +-----------------------+-----------------------+
+            |                                               |
+            v                                               v
++-----------------------+                       +-----------------------+
+|  Python FastAPI       |                       |  Node.js Express API  |
+|  Sensor Fusion        |                       |  Session & Movement   |
+|  Gateway (Port 8000)  |                       |  Service (Port 8085)  |
++-----------------------+                       +-----------------------+
+| - 200 Hz Wearable IMU |                       | - Athlete Auth & JWT  |
+| - Optical Landmark    |                       | - Signature Moves DTW |
+| - Haptic Actuation    |                       | - Post-Session Recaps |
+| - Vector Calculations |                       | - Coach Aryan Speech  |
++-----------------------+                       +-----------------------+
 ```
 
-The OpenAPI interactive Swagger documentation will be available at:
-`http://localhost:8000/docs`
+---
+
+## Service 1: Python FastAPI Sensor Fusion Gateway
+
+High-throughput asynchronous gateway built with FastAPI, WebSockets, OpenCV, and NumPy.
+
+### Quickstart
+```bash
+cd backend
+python -m venv venv
+# Windows: .\venv\Scripts\activate | Linux/macOS: source venv/bin/activate
+pip install -r requirements.txt
+python main.py
+```
+* Gateway runs at `http://localhost:8000` (Interactive Swagger docs at `http://localhost:8000/docs`).
+
+### Key Endpoints
+* `GET /api/healthz` — Gateway health & client connection metrics.
+* `WS /ws/hardware` — Ingests 200 Hz MPU-6050 Euler orientation and collision spikes from ESP32.
+* `WS /ws/telemetry` — Broadcasts synchronized fused telemetry to the frontend dashboard.
+* `POST /api/session/start` & `POST /api/session/stop` — Session lifecycle control.
 
 ---
 
-## 2. WebSocket Protocol Endpoints
+## Service 2: Node.js Express Athlete & Signature Move Service
 
-### 1. `/ws/hardware` (Inbound from ESP32 Node)
-* **Frequency**: $200\text{ Hz}$
-* **Payload Format**:
-  ```json
-  {
-    "node_id": "kinectra-node-alpha",
-    "ts": 1745829104,
-    "euler": { "y": 14.2, "p": -4.8, "r": 2.1 },
-    "acc": { "x": 0.12, "y": 1.45, "z": 0.88, "mag": 1.70 },
-    "impact": false
-  }
-  ```
+Located in [`backend/node-api/`](node-api/).
 
-### 2. `/ws/telemetry` (Outbound to Frontend Dashboard)
-* **Frequency**: Event-driven on optical frame inference ($\approx 15\text{--}30\text{ Hz}$)
-* Broadcasts combined joint angles, calculated scores, and latest IMU rotational state.
-
----
-
-## 3. REST API Contract
-
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/health` | Gateway health check & connected node counter |
-| `POST` | `/api/session/start` | Initialize new athlete analysis session |
-| `POST` | `/api/session/frame` | Ingest optical frame telemetry & trigger haptic alert if flawed |
-| `POST` | `/api/session/{id}/end` | Finalize session, calculate aggregates & prescribe drills |
+### Quickstart
+```bash
+cd backend/node-api
+npm install
+npm run dev
+```
+* Service runs at `http://localhost:8085`.
+* Handles athlete profiles, dynamic time warping for cricket signature shots (e.g. Dhoni helicopter shot), and speech synthesis.

@@ -84,3 +84,42 @@ This document provides the electrical wiring tables, pin mappings, and schematic
 3. **Decoupling Capacitors**:
    - A $0.1\mu\text{F}$ low-ESR ceramic capacitor is placed directly between MPU-6050 `VCC` and `GND` pins within $4\text{ mm}$ of the IC.
    - A $100\mu\text{F}$ tantalum capacitor buffers the $3.3\text{ V}$ power entry to absorb sudden current draw during motor startup.
+
+
+---
+
+## 4. BatSense V2 Pinout & Circuit Schematic
+
+### BatSense V2 Microcontroller Pinout
+| Signal | ESP32 GPIO | Peripheral Pin | Electrical Note |
+| :--- | :--- | :--- | :--- |
+| **I2C SDA** | `GPIO 21` | MPU-6050 SDA / OLED SDA | Shared I2C bus ($4.7\text{ k}\Omega$ pullup) |
+| **I2C SCL** | `GPIO 22` | MPU-6050 SCL / OLED SCL | Shared I2C bus ($4.7\text{ k}\Omega$ pullup) |
+| **Buzzer Out** | `GPIO 23` | 2N2222 Base via $1\text{ k}\Omega$ | Active buzzer low-side switch |
+| **Green LED** | `GPIO 25` | LED Anode via $220\Omega$ | Active recording indicator |
+| **Blue LED** | `GPIO 26` | LED Anode via $220\Omega$ | Session complete indicator |
+| **Red LED** | `GPIO 27` | LED Anode via $220\Omega$ | Error / MPU fault indicator |
+| **Yellow LED** | `GPIO 32` | LED Anode via $220\Omega$ | Ready state indicator |
+| **Start/Stop** | `GPIO 18` | Tactile switch to GND | Internal pullup enabled ($45\text{ ms}$ debounce) |
+| **Activity Sel**| `GPIO 19` | Tactile switch to GND | Internal pullup enabled ($45\text{ ms}$ debounce) |
+
+### Active Buzzer Drive Circuit (HYT-1203C via 2N2222)
+```text
+          +5V / +3.3V VCC
+                |
+                +-----------------+
+                |                 |
+             [HYT-1203C]        [1N4148] (Flyback Diode)
+             [ Active  ]        [ Cathode (+)]
+             [ Buzzer  ]          |
+                |   (-)           |
+                +--------+--------+
+                         |
+                     Collector
+                         |
+ESP32 GPIO 23 ----[ 1kΩ ]- Base  (2N2222 NPN)
+                         |
+                      Emitter
+                         |
+                        GND
+```
