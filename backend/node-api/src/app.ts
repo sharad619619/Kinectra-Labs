@@ -86,6 +86,8 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+// Support both prefixed (/api/*) and rewrite-stripped (/*) routing on Vercel
 app.use("/api", router);
+app.use(router);
 
 export default app;

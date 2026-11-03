@@ -6,6 +6,7 @@ import poseRouter from "./pose";
 import signatureRouter from "./signature";
 import agoraRouter from "./agora";
 import speechRouter from "./speech";
+import visionRouter from "./vision";
 
 const router: IRouter = Router();
 
@@ -16,5 +17,6 @@ router.use(poseRouter);
 router.use(signatureRouter);
 router.use(agoraRouter);
 router.use(speechRouter);
+router.use(visionRouter);
 
 export default router;
