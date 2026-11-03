@@ -692,6 +692,53 @@ export default function Coach() {
       const lShY = neckY;
       const rShY = neckY;
 
+      // Draw TARGET A Floating Badge in Audit Preview
+      const badgeW = 76;
+      const badgeH = 18;
+      const badgeX = neckX - badgeW / 2;
+      const badgeY = Math.max(8, neckY - 44);
+
+      ctx.save();
+      ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+      ctx.strokeStyle = "#06b6d4";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 9);
+      else ctx.rect(badgeX, badgeY, badgeW, badgeH);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#10b981";
+      ctx.beginPath();
+      ctx.arc(badgeX + 9, badgeY + badgeH / 2, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 9px Inter, monospace, sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText("TARGET A", badgeX + 18, badgeY + badgeH / 2);
+      ctx.restore();
+
+      // Tactical corner brackets around target athlete
+      const boxMinX = neckX - 44;
+      const boxMaxX = neckX + 44;
+      const boxMinY = neckY - 36;
+      const boxMaxY = canvas.height - 24;
+      const cLen = 8;
+      ctx.save();
+      ctx.strokeStyle = "rgba(6, 182, 212, 0.6)";
+      ctx.lineWidth = 1.5;
+      // top-left
+      ctx.beginPath(); ctx.moveTo(boxMinX, boxMinY + cLen); ctx.lineTo(boxMinX, boxMinY); ctx.lineTo(boxMinX + cLen, boxMinY); ctx.stroke();
+      // top-right
+      ctx.beginPath(); ctx.moveTo(boxMaxX - cLen, boxMinY); ctx.lineTo(boxMaxX, boxMinY); ctx.lineTo(boxMaxX, boxMinY + cLen); ctx.stroke();
+      // bottom-left
+      ctx.beginPath(); ctx.moveTo(boxMinX, boxMaxY - cLen); ctx.lineTo(boxMinX, boxMaxY); ctx.lineTo(boxMinX + cLen, boxMaxY); ctx.stroke();
+      // bottom-right
+      ctx.beginPath(); ctx.moveTo(boxMaxX - cLen, boxMaxY); ctx.lineTo(boxMaxX, boxMaxY); ctx.lineTo(boxMaxX, boxMaxY - cLen); ctx.stroke();
+      ctx.restore();
+
       // Draw Head
       ctx.strokeStyle = "#e2e8f0";
       ctx.lineWidth = 3;

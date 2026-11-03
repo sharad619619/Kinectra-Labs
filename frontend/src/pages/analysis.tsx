@@ -20,6 +20,13 @@ import {
   Radio,
   Download,
   X,
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  Crosshair,
+  Users,
+  Check,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -43,7 +50,7 @@ export default function Analysis() {
   const [isDemoMode, setIsDemoMode] = useState(false);
   const cameraInitialisedRef = useRef(false);
 
-  const { isModelLoading, modelError, metrics, rawLandmarks, startAnalysis, stopAnalysis } =
+  const { isModelLoading, modelError, metrics, rawLandmarks, trackedAthlete, startAnalysis, stopAnalysis } =
     useKinectraAnalysis(config.analysisType, config.dominantHand);
 
   // ── Temporal Low-Pass Filtering (EMA) ──
@@ -98,6 +105,88 @@ export default function Analysis() {
   const [showGlowPulse, setShowGlowPulse] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
+
+  // Video playback & timeline controls for uploaded video mode
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [videoCurrentTime, setVideoCurrentTime] = useState(0);
+  const [videoDuration, setVideoDuration] = useState(0);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || config.analysisMode !== "upload") return;
+
+    const handleLoadedMetadata = () => {
+      setVideoDuration(video.duration || 0);
+    };
+    const handleTimeUpdate = () => {
+      setVideoCurrentTime(video.currentTime || 0);
+    };
+    const handlePlay = () => setIsPlaying(true);
+    const handlePause = () => setIsPlaying(false);
+
+    video.addEventListener("loadedmetadata", handleLoadedMetadata);
+    video.addEventListener("timeupdate", handleTimeUpdate);
+    video.addEventListener("play", handlePlay);
+    video.addEventListener("pause", handlePause);
+
+    return () => {
+      video.removeEventListener("loadedmetadata", handleLoadedMetadata);
+      video.removeEventListener("timeupdate", handleTimeUpdate);
+      video.removeEventListener("play", handlePlay);
+      video.removeEventListener("pause", handlePause);
+    };
+  }, [config.analysisMode]);
+
+  const handleTogglePlay = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      video.play().catch(() => {});
+      setIsPlaying(true);
+    } else {
+      video.pause();
+      setIsPlaying(false);
+    }
+  };
+
+  const handleStepFrame = (deltaFrames: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.pause();
+    setIsPlaying(false);
+    const frameTime = 1 / 30; // approx 33ms standard frame
+    const targetTime = Math.max(0, Math.min(video.duration || 10, video.currentTime + deltaFrames * frameTime));
+    video.currentTime = targetTime;
+    setVideoCurrentTime(targetTime);
+  };
+
+  const handleSeek = (newTime: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.currentTime = newTime;
+    setVideoCurrentTime(newTime);
+  };
+
+  const formatVideoTime = (seconds: number) => {
+    if (isNaN(seconds) || seconds < 0) return "00:00.0";
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+    const ms = Math.floor((seconds % 1) * 10);
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${ms}`;
+  };
+
+  const handleVideoContainerClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!videoRef.current || !trackedAthlete) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const clickX = (e.clientX - rect.left) / rect.width;
+    const clickY = (e.clientY - rect.top) / rect.height;
+    const isMirrored = config.analysisMode !== "upload";
+    const normX = isMirrored ? 1 - clickX : clickX;
+    const normY = clickY;
+
+    trackedAthlete.selectCandidateAtCoord(normX, normY);
+  };
   const [spokenText, setSpokenText] = useState("Optimal mechanics detected. Stance is stable.");
   const [activeSuggestion, setActiveSuggestion] = useState(() => {
     if (config.analysisType === "bowling") return "Start Bowling Stance";
@@ -227,7 +316,7 @@ export default function Analysis() {
           tCtx.fillStyle = "rgba(255, 255, 255, 0.9)";
           tCtx.font = "10px monospace";
           tCtx.fillText(
-            `• ${displayLabel} | Elbow: ${Math.round(smoothedMetrics.elbowAngle)}° | Knee: ${kneeStr} | Spine: ${Math.round(smoothedMetrics.spineTilt)}°`,
+            `• [TARGET A] • ${displayLabel} | Elbow: ${Math.round(smoothedMetrics.elbowAngle)}° | Knee: ${kneeStr} | Spine: ${Math.round(smoothedMetrics.spineTilt)}°`,
             115,
             targetH - 10
           );
@@ -577,7 +666,7 @@ export default function Analysis() {
   // ── Start pose detection once camera + model ready ─────────────────
   useEffect(() => {
     if (hasCameraPermission && !isModelLoading && videoRef.current && canvasRef.current) {
-      startAnalysis(videoRef.current, canvasRef.current);
+      startAnalysis(videoRef.current, canvasRef.current, config.analysisMode !== "upload");
     }
   }, [hasCameraPermission, isModelLoading, startAnalysis]);
 
@@ -1125,6 +1214,54 @@ export default function Analysis() {
         ctx.fill();
       });
 
+      // 2b. Draw TARGET A Bounding Box & Floating Badge in Mock HUD
+      const bboxMinX = neckX - 85;
+      const bboxMaxX = neckX + 85;
+      const bboxMinY = neckY - 60;
+      const bboxMaxY = (m.kneeAngle !== -1 ? rAnkleY : hipY) + 25;
+      const bW = bboxMaxX - bboxMinX;
+      const bH = bboxMaxY - bboxMinY;
+      const cornerLen = 14;
+
+      // Tactical bounding box
+      ctx.strokeStyle = "rgba(6, 182, 212, 0.4)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bboxMinX, bboxMinY, bW, bH);
+
+      // Corner reticles
+      ctx.strokeStyle = "#06b6d4";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(bboxMinX, bboxMinY + cornerLen); ctx.lineTo(bboxMinX, bboxMinY); ctx.lineTo(bboxMinX + cornerLen, bboxMinY); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bboxMaxX - cornerLen, bboxMinY); ctx.lineTo(bboxMaxX, bboxMinY); ctx.lineTo(bboxMaxX, bboxMinY + cornerLen); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bboxMinX, bboxMaxY - cornerLen); ctx.lineTo(bboxMinX, bboxMaxY); ctx.lineTo(bboxMinX + cornerLen, bboxMaxY); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bboxMaxX - cornerLen, bboxMaxY); ctx.lineTo(bboxMaxX, bboxMaxY); ctx.lineTo(bboxMaxX, bboxMaxY - cornerLen); ctx.stroke();
+
+      // Floating TARGET A Badge
+      const badgeW = 92;
+      const badgeH = 20;
+      const badgeX = neckX - badgeW / 2;
+      const badgeY = bboxMinY - 26;
+
+      ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+      ctx.strokeStyle = "#06b6d4";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 10);
+      else ctx.rect(badgeX, badgeY, badgeW, badgeH);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#10b981";
+      ctx.beginPath();
+      ctx.arc(badgeX + 11, badgeY + badgeH / 2, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 9px Inter, monospace, sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText("TARGET A", badgeX + 22, badgeY + badgeH / 2);
+
       // 3. Floating HUD Metric Labels
       ctx.fillStyle = "#ffffff";
       ctx.font = "bold 9px monospace";
@@ -1475,6 +1612,117 @@ export default function Analysis() {
               ref={canvasRef}
               className={`absolute inset-0 w-full h-full object-contain z-10 pointer-events-none ${config.analysisMode === "upload" ? "" : "scale-x-[-1]"}`}
             />
+
+            {/* Top HUD: Target Athlete Status Pill & Multi-Candidate Bar */}
+            <div className="absolute top-3.5 left-3.5 z-30 flex flex-wrap items-center gap-2 pointer-events-auto">
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-950/85 border border-cyan-500/50 text-cyan-300 text-xs font-mono font-semibold backdrop-blur-md shadow-lg">
+                <span className={`w-2 h-2 rounded-full ${trackedAthlete?.isLocked ? "bg-emerald-400 animate-pulse" : "bg-amber-400"}`} />
+                <span className="tracking-wide">TARGET A</span>
+                <span className="text-[10px] text-muted-foreground uppercase">
+                  {trackedAthlete?.isLocked ? "• LOCKED" : "• TRACKING"}
+                </span>
+              </div>
+
+              {/* Multi-Candidate Selection (Test B & Test E) */}
+              {trackedAthlete && trackedAthlete.candidates.length > 1 && (
+                <div className="flex items-center gap-1.5 p-1 rounded-full bg-slate-950/80 border border-slate-800 backdrop-blur-md">
+                  {trackedAthlete.candidates.map((cand, idx) => (
+                    <button
+                      key={cand.id}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        trackedAthlete.selectCandidate(idx);
+                        toast({
+                          title: `Target Locked: ${cand.id}`,
+                          description: `Kinectra biomechanics engine locked to candidate ${cand.id}.`,
+                        });
+                      }}
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold transition-all ${
+                        cand.isTarget
+                          ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 shadow-sm"
+                          : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+                      }`}
+                    >
+                      {cand.id} {cand.isTarget ? "✓" : ""}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Ambiguity Alert (Test E) */}
+              {trackedAthlete?.isAmbiguous && (
+                <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-mono backdrop-blur-md animate-pulse">
+                  <span>⚠️ Uncertain target — Tap athlete to lock</span>
+                </div>
+              )}
+            </div>
+
+            {/* Sleek Video Playback HUD Bar (Only for uploaded video mode) */}
+            {config.analysisMode === "upload" && (
+              <div 
+                className="absolute bottom-3 inset-x-3 z-30 flex flex-col gap-1.5 p-2.5 rounded-xl bg-slate-950/90 border border-slate-800/90 backdrop-blur-md shadow-2xl pointer-events-auto"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center gap-3">
+                  <input
+                    type="range"
+                    min={0}
+                    max={videoDuration || 100}
+                    step={0.033}
+                    value={videoCurrentTime}
+                    onChange={(e) => handleSeek(parseFloat(e.target.value))}
+                    className="flex-1 h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-400 focus:outline-none"
+                  />
+                  <span className="text-[10px] font-mono text-cyan-300 shrink-0 font-medium">
+                    {formatVideoTime(videoCurrentTime)} / {formatVideoTime(videoDuration)}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between pt-0.5">
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={handleTogglePlay}
+                      className="h-7 px-2.5 rounded-lg text-xs font-semibold text-slate-200 hover:text-white hover:bg-slate-800 flex items-center gap-1.5"
+                    >
+                      {isPlaying ? <Pause className="h-3.5 w-3.5 text-cyan-400" /> : <Play className="h-3.5 w-3.5 text-emerald-400" />}
+                      <span>{isPlaying ? "Pause" : "Play"}</span>
+                    </Button>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleStepFrame(-1)}
+                      className="h-7 px-2 text-[11px] font-mono bg-slate-900 border-slate-800 text-slate-300 hover:text-white hover:bg-slate-800 flex items-center gap-1"
+                      title="Step back 1 frame (1/30s)"
+                    >
+                      <SkipBack className="h-3 w-3" />
+                      <span>Prev Frame</span>
+                    </Button>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleStepFrame(1)}
+                      className="h-7 px-2 text-[11px] font-mono bg-slate-900 border-slate-800 text-slate-300 hover:text-white hover:bg-slate-800 flex items-center gap-1"
+                      title="Step forward 1 frame (1/30s)"
+                    >
+                      <span>Next Frame</span>
+                      <SkipForward className="h-3 w-3" />
+                    </Button>
+                  </div>
+
+                  <div className="text-[10px] font-mono text-cyan-400/80 hidden sm:block">
+                    TARGET A Kinematics Sync: Active
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Corner reticle */}
             <div className="absolute inset-0 pointer-events-none m-4 z-20 flex flex-col justify-between">
