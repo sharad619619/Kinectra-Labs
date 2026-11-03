@@ -4,7 +4,6 @@ dist/
 dist-ssr/
 *.local
 .pnpm-debug.log*
-package-lock.json
 yarn.lock
 
 # Python
