@@ -96,6 +96,9 @@ function Router() {
       <AthleteRoute path="/analysis" component={Analysis} />
       <ProtectedRoute path="/results/:sessionId" component={Results} />
       <CoachRoute path="/coach" component={Coach} />
+      <Route path="/dashboard">
+        <Redirect to="/coach" />
+      </Route>
       <AthleteRoute path="/signature-moves" component={SignatureLibrary} />
       <AthleteRoute path="/signature-setup/:moveId" component={SignatureSetup} />
       <AthleteRoute path="/signature-learn/:moveId" component={SignatureLearn} />
