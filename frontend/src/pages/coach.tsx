@@ -48,9 +48,310 @@ import {
   Trash2,
   Loader2,
   CheckCircle2,
+  RefreshCw,
   Clock,
   Sparkles
 } from "lucide-react";
+
+
+function createDemoFrameSvg(phaseName: string, sport: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+    <defs>
+      <radialGradient id="bg" cx="50%" cy="50%" r="70%">
+        <stop offset="0%" stop-color="#0b172a" />
+        <stop offset="100%" stop-color="#020617" />
+      </radialGradient>
+      <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+        <path d="M 32 0 L 0 0 0 32" fill="none" stroke="rgba(6, 182, 212, 0.08)" stroke-width="1" />
+      </pattern>
+    </defs>
+    <rect width="640" height="360" fill="url(#bg)" />
+    <rect width="640" height="360" fill="url(#grid)" />
+    <circle cx="320" cy="180" r="110" fill="none" stroke="rgba(16, 185, 129, 0.15)" stroke-width="1.5" stroke-dasharray="4,4" />
+    <line x1="60" y1="280" x2="580" y2="280" stroke="rgba(148, 163, 184, 0.2)" stroke-width="2" />
+    <text x="28" y="36" fill="#06b6d4" font-family="monospace" font-size="11" font-weight="bold">KINECTRA SPORTS BIOMECHANICS HUD [${sport.toUpperCase()}]</text>
+    <text x="28" y="54" fill="rgba(255, 255, 255, 0.55)" font-family="monospace" font-size="10">PHASE: ${phaseName.toUpperCase()}</text>
+  </svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+export const DEMO_COACH_SESSIONS = [
+  {
+    id: "demo-sess-001",
+    athleteName: "Rahul Awana",
+    analysisType: "batting" as const,
+    skillLevel: "intermediate" as const,
+    dominantHand: "right" as const,
+    createdAt: new Date(Date.now() - 3600000 * 2).toISOString(),
+    status: "completed" as const,
+    frameCount: 180,
+    avgPostureScore: 72,
+    avgAlignmentScore: 81,
+    avgStabilityScore: 78,
+    overallScore: 78,
+    warnings: ["Spine drift on front-foot drive", "Low bat lift backswing"],
+    strengths: ["High front-elbow lead", "Stable head at impact"],
+    improvements: ["Maintain upright spine during landing stride"],
+    recommendations: ["Perform weighted stance stabilization drills", "Focus on top-hand dominance"],
+    snapshots: [
+      {
+        src: createDemoFrameSvg("Stance Setup", "batting"),
+        label: "Stance Setup",
+        time: "0.4s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 82, kneeAngle: 148, spineTilt: 12, balanceScore: 94 }
+      },
+      {
+        src: createDemoFrameSvg("High Backlift", "batting"),
+        label: "High Backlift",
+        time: "1.0s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 94, kneeAngle: 142, spineTilt: 15, balanceScore: 90 }
+      },
+      {
+        src: createDemoFrameSvg("Front-foot Plant", "batting"),
+        label: "Front-foot Plant",
+        time: "1.6s",
+        category: "deviation" as const,
+        metrics: { elbowAngle: 115, kneeAngle: 124, spineTilt: 23, balanceScore: 76 }
+      },
+      {
+        src: createDemoFrameSvg("Impact Contact", "batting"),
+        label: "Impact Contact",
+        time: "2.2s",
+        category: "deviation" as const,
+        metrics: { elbowAngle: 146, kneeAngle: 128, spineTilt: 25, balanceScore: 74 }
+      },
+      {
+        src: createDemoFrameSvg("Follow-through", "batting"),
+        label: "Follow-through",
+        time: "2.8s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 164, kneeAngle: 136, spineTilt: 18, balanceScore: 84 }
+      }
+    ]
+  },
+  {
+    id: "demo-sess-002",
+    athleteName: "Arjun Singh",
+    analysisType: "batting" as const,
+    skillLevel: "professional" as const,
+    dominantHand: "right" as const,
+    createdAt: new Date(Date.now() - 3600000 * 6).toISOString(),
+    status: "completed" as const,
+    frameCount: 240,
+    avgPostureScore: 86,
+    avgAlignmentScore: 91,
+    avgStabilityScore: 89,
+    overallScore: 89,
+    warnings: [],
+    strengths: ["Elite head stability", "Textbook front-knee brace", "High elbow extension"],
+    improvements: ["Slightly early wrist uncocking on pull shot"],
+    recommendations: ["Maintain current load tempo", "Simulate short-pitch bouncers"],
+    snapshots: [
+      {
+        src: createDemoFrameSvg("Stance Baseline", "batting"),
+        label: "Stance Baseline",
+        time: "0.3s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 86, kneeAngle: 150, spineTilt: 8, balanceScore: 96 }
+      },
+      {
+        src: createDemoFrameSvg("High Backlift", "batting"),
+        label: "High Backlift",
+        time: "0.9s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 98, kneeAngle: 144, spineTilt: 10, balanceScore: 95 }
+      },
+      {
+        src: createDemoFrameSvg("Stride Plant", "batting"),
+        label: "Stride Plant",
+        time: "1.5s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 130, kneeAngle: 138, spineTilt: 11, balanceScore: 92 }
+      },
+      {
+        src: createDemoFrameSvg("Cover Drive Impact", "batting"),
+        label: "Cover Drive Impact",
+        time: "2.1s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 160, kneeAngle: 140, spineTilt: 13, balanceScore: 91 }
+      },
+      {
+        src: createDemoFrameSvg("High Finish", "batting"),
+        label: "High Finish",
+        time: "2.7s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 172, kneeAngle: 145, spineTilt: 9, balanceScore: 95 }
+      }
+    ]
+  },
+  {
+    id: "demo-sess-003",
+    athleteName: "Jasprit Bumrah",
+    analysisType: "bowling" as const,
+    skillLevel: "professional" as const,
+    dominantHand: "right" as const,
+    createdAt: new Date(Date.now() - 3600000 * 18).toISOString(),
+    status: "completed" as const,
+    frameCount: 310,
+    avgPostureScore: 91,
+    avgAlignmentScore: 95,
+    avgStabilityScore: 92,
+    overallScore: 93,
+    warnings: ["High lateral trunk tilt at delivery stride"],
+    strengths: ["Hyper-straight delivery arm (176°)", "Firm front landing knee", "Explosive wrist snap"],
+    improvements: ["Core lumbar conditioning for high-torque lateral tilt"],
+    recommendations: ["Isometric single-leg brace holds", "Thoracic rotational mobility"],
+    snapshots: [
+      {
+        src: createDemoFrameSvg("Approach Bound", "bowling"),
+        label: "Approach Bound",
+        time: "0.5s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 70, kneeAngle: 154, spineTilt: 6, balanceScore: 92 }
+      },
+      {
+        src: createDemoFrameSvg("Back-foot Contact", "bowling"),
+        label: "Back-foot Contact",
+        time: "1.1s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 88, kneeAngle: 146, spineTilt: 14, balanceScore: 88 }
+      },
+      {
+        src: createDemoFrameSvg("Landing Plant", "bowling"),
+        label: "Landing Plant",
+        time: "1.7s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 140, kneeAngle: 164, spineTilt: 26, balanceScore: 89 }
+      },
+      {
+        src: createDemoFrameSvg("Bowling Release", "bowling"),
+        label: "Bowling Release",
+        time: "2.3s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 176, kneeAngle: 160, spineTilt: 28, balanceScore: 94 }
+      },
+      {
+        src: createDemoFrameSvg("Delivery Follow-through", "bowling"),
+        label: "Delivery Follow-through",
+        time: "3.0s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 112, kneeAngle: 136, spineTilt: 32, balanceScore: 86 }
+      }
+    ]
+  },
+  {
+    id: "demo-sess-004",
+    athleteName: "Priyanshu K.",
+    analysisType: "bowling" as const,
+    skillLevel: "intermediate" as const,
+    dominantHand: "left" as const,
+    createdAt: new Date(Date.now() - 3600000 * 28).toISOString(),
+    status: "completed" as const,
+    frameCount: 160,
+    avgPostureScore: 77,
+    avgAlignmentScore: 82,
+    avgStabilityScore: 80,
+    overallScore: 80,
+    warnings: ["Collapsed landing knee (118°)", "Slight elbow flexion at load"],
+    strengths: ["Rhythmic run-up gather", "Smooth bowling arm arc"],
+    improvements: ["Firm front-knee brace upon impact landing"],
+    recommendations: ["Box drop landings to train knee stiffness", "Front-foot plant alignment drills"],
+    snapshots: [
+      {
+        src: createDemoFrameSvg("Bowling Stance", "bowling"),
+        label: "Bowling Stance",
+        time: "0.4s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 65, kneeAngle: 150, spineTilt: 8, balanceScore: 90 }
+      },
+      {
+        src: createDemoFrameSvg("Setup Load", "bowling"),
+        label: "Setup Load",
+        time: "1.0s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 80, kneeAngle: 140, spineTilt: 14, balanceScore: 84 }
+      },
+      {
+        src: createDemoFrameSvg("Landing Plant", "bowling"),
+        label: "Landing Plant",
+        time: "1.6s",
+        category: "deviation" as const,
+        metrics: { elbowAngle: 125, kneeAngle: 118, spineTilt: 22, balanceScore: 78 }
+      },
+      {
+        src: createDemoFrameSvg("Release Phase", "bowling"),
+        label: "Release Phase",
+        time: "2.2s",
+        category: "deviation" as const,
+        metrics: { elbowAngle: 156, kneeAngle: 122, spineTilt: 25, balanceScore: 80 }
+      },
+      {
+        src: createDemoFrameSvg("Delivery Drive", "bowling"),
+        label: "Delivery Drive",
+        time: "2.8s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 98, kneeAngle: 128, spineTilt: 20, balanceScore: 85 }
+      }
+    ]
+  },
+  {
+    id: "demo-sess-005",
+    athleteName: "Devdutt Padikkal",
+    analysisType: "batting" as const,
+    skillLevel: "professional" as const,
+    dominantHand: "left" as const,
+    createdAt: new Date(Date.now() - 3600000 * 48).toISOString(),
+    status: "completed" as const,
+    frameCount: 210,
+    avgPostureScore: 84,
+    avgAlignmentScore: 88,
+    avgStabilityScore: 85,
+    overallScore: 86,
+    warnings: ["Early hip opening on back-foot stroke"],
+    strengths: ["Tall upright spine posture", "Crisp high elbow bat flow"],
+    improvements: ["Hold hip rotation until ball impact"],
+    recommendations: ["Resistance-band hip delay drill", "Split-stance contact freeze"],
+    snapshots: [
+      {
+        src: createDemoFrameSvg("Stance Setup", "batting"),
+        label: "Stance Setup",
+        time: "0.3s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 82, kneeAngle: 152, spineTilt: 7, balanceScore: 95 }
+      },
+      {
+        src: createDemoFrameSvg("Backlift Arch", "batting"),
+        label: "Backlift Arch",
+        time: "0.9s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 96, kneeAngle: 146, spineTilt: 10, balanceScore: 92 }
+      },
+      {
+        src: createDemoFrameSvg("Front-foot Drive", "batting"),
+        label: "Front-foot Drive",
+        time: "1.5s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 148, kneeAngle: 139, spineTilt: 14, balanceScore: 88 }
+      },
+      {
+        src: createDemoFrameSvg("Impact Contact", "batting"),
+        label: "Impact Contact",
+        time: "2.1s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 162, kneeAngle: 142, spineTilt: 12, balanceScore: 91 }
+      },
+      {
+        src: createDemoFrameSvg("Follow-through", "batting"),
+        label: "Follow-through",
+        time: "2.7s",
+        category: "optimal" as const,
+        metrics: { elbowAngle: 170, kneeAngle: 145, spineTilt: 8, balanceScore: 94 }
+      }
+    ]
+  }
+];
 
 export default function Coach() {
   const { logout } = useAuth();
@@ -228,26 +529,28 @@ export default function Coach() {
 
   // Memoize authorized sessions so references remain stable across renders
   const authorizedSessions = useMemo(() => {
-    if (!allSessions) return [];
+    // Fall back to high-fidelity demo athlete sessions if backend has no recorded sessions yet
+    const sourceSessions = (allSessions && allSessions.length > 0) ? allSessions : DEMO_COACH_SESSIONS;
     
     const differentNames = [
-      "Ravi Shastri",
       "Rahul Awana",
-      "Arjun Nair",
-      "Devdutt Padikkal",
+      "Arjun Singh",
       "Jasprit Bumrah",
+      "Priyanshu K.",
+      "Devdutt Padikkal",
+      "Ravi Shastri",
       "Rishabh Pant",
       "Rohit Sharma",
       "Shreyas Iyer",
-      "Hardik Pandya",
-      "KL Rahul"
+      "Hardik Pandya"
     ];
 
-    const filtered = allSessions.filter((session) => {
+    const filtered = sourceSessions.filter((session) => {
       if (deletedSessionIds.has(session.id)) {
         return false;
       }
-      if (!isConnected) {
+      // Demo sessions and open sessions are always accessible in the coach portal
+      if (!isConnected || session.id.startsWith("demo-")) {
         return true;
       }
       
@@ -279,9 +582,16 @@ export default function Coach() {
     });
   }, [allSessions, deletedSessionIds, isConnected, address]);
 
+  // Auto-select first available session on mount so Live Audit immediately displays telemetry
+  useEffect(() => {
+    if (authorizedSessions.length > 0 && !selectedSessionId) {
+      setSelectedSessionId(authorizedSessions[0].id);
+    }
+  }, [authorizedSessions, selectedSessionId]);
+
   // Stable selected session reference
   const selectedSession = useMemo(() => {
-    return authorizedSessions.find((s) => s.id === selectedSessionId) || null;
+    return authorizedSessions.find((s) => s.id === selectedSessionId) || authorizedSessions[0] || null;
   }, [authorizedSessions, selectedSessionId]);
 
   const selectedSessionMetrics = (selectedSession?.snapshots?.[0]?.metrics) as {
@@ -361,7 +671,7 @@ export default function Coach() {
       }
     }
 
-    const sObj = allSessions?.find((s: any) => s.id === selectedSessionId);
+    const sObj = authorizedSessions.find((s: any) => s.id === selectedSessionId) || allSessions?.find((s: any) => s.id === selectedSessionId);
     if (sObj?.snapshots && Array.isArray(sObj.snapshots) && sObj.snapshots.length > 0) {
       setSelectedSessionSnapshots(sObj.snapshots);
     } else {
@@ -881,11 +1191,11 @@ export default function Coach() {
                 <CardTitle className="text-base font-bold flex items-center gap-2">
                   Biometric Wallet Decryption Hub
                   <Badge variant={isConnected ? "default" : "secondary"} className="text-[9px] font-bold tracking-wider uppercase">
-                    {isConnected ? "Connected" : "Inactive Node"}
+                    {isConnected ? "Connected" : "Demo Sandbox Active"}
                   </Badge>
                 </CardTitle>
                 <CardDescription className="text-xs leading-relaxed max-w-2xl">
-                  Connect your coach MetaMask wallet. The platform will automatically verify permission blocks on Polygon and list only the athletes who have authorized your public address to audit their joint telemetry.
+                  Preloaded with authorized athlete demonstration logs. Connect your coach MetaMask wallet to decrypt live private biometric blocks from student athletes on Polygon.
                 </CardDescription>
               </div>
             </div>
@@ -1099,9 +1409,25 @@ export default function Coach() {
               
               {/* Left Column: Authorized Athlete Sessions List */}
               <div className="lg:col-span-5 space-y-4">
-                <h2 className="text-sm font-mono uppercase tracking-widest text-muted-foreground">
-                  Authorized Athlete Logs ({authorizedSessions.length})
-                </h2>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-mono uppercase tracking-widest text-muted-foreground">
+                    Authorized Athlete Logs ({authorizedSessions.length})
+                  </h2>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setDeletedSessionIds(new Set());
+                      setSelectedSessionId("demo-sess-001");
+                      toast({ title: "Demo Records Active", description: "Refreshed 5 authorized athlete telemetry logs." });
+                    }}
+                    className="h-6 px-2 text-[10px] font-mono text-cyan-400 hover:text-cyan-300 hover:bg-cyan-500/10 flex items-center gap-1 rounded-md"
+                    title="Reload athlete demo sessions"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    <span>Demo Logs</span>
+                  </Button>
+                </div>
 
                 {isSessionsLoading ? (
                   <div className="text-center py-12 text-sm text-muted-foreground animate-pulse">
@@ -1110,15 +1436,27 @@ export default function Coach() {
                 ) : authorizedSessions.length === 0 ? (
                   <Card className="border-dashed border-border/80 bg-muted/10">
                     <CardContent className="py-12 flex flex-col items-center justify-center text-center space-y-3">
-                      <Lock className="h-10 w-10 text-muted-foreground/40 animate-pulse" />
+                      <Lock className="h-10 w-10 text-muted-foreground/40" />
                       <div className="space-y-1">
-                        <p className="font-bold text-sm">Registry Access Blocked</p>
+                        <p className="font-bold text-sm">No Active Athlete Logs Found</p>
                         <p className="text-xs text-muted-foreground max-w-sm">
                           {isConnected 
-                            ? `Your connected address (${address?.slice(0, 8)}...) has not been granted biometric decryption permissions by any athlete yet.` 
-                            : "Connect your coach wallet above to scan and decrypt shared telemetry files."}
+                            ? `Your connected address (${address?.slice(0, 8)}...) has not received live athlete streams yet. Load demo telemetry logs to test the audit portal.` 
+                            : "Click below to reload pre-recorded athlete demonstration sessions for live audit testing."}
                         </p>
                       </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setDeletedSessionIds(new Set());
+                          setSelectedSessionId("demo-sess-001");
+                          toast({ title: "Demo Records Loaded", description: "Loaded 5 authorized athlete logs." });
+                        }}
+                        className="text-xs font-semibold gap-1.5 mt-2"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" /> Load Demo Athlete Logs
+                      </Button>
                     </CardContent>
                   </Card>
                 ) : (
